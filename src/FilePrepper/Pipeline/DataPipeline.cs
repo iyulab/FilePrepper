@@ -212,6 +212,7 @@ public class DataPipeline
             return row;
         }).ToList();
 
+        TextForms.Canonicalize(rows, headers);
         return new DataPipeline(rows, headers);
     }
 

@@ -19,11 +19,20 @@ public static class ExcelUtils
     /// <summary>
     /// Read Excel file (.xls, .xlsx) and convert to records
     /// </summary>
+    /// <remarks>Column names and cells come back in NFC, the form every reader gives text in (<see cref="TextForms"/>).</remarks>
     public static async Task<(List<Dictionary<string, string>> records, List<string> headers)> ReadExcelFileAsync(
         string filePath,
         bool hasHeader = true,
         string? worksheetName = null,
-        int worksheetIndex = 0)
+        int worksheetIndex = 0) =>
+        TextForms.InOneForm(await ReadExcelAsWrittenAsync(filePath, hasHeader, worksheetName, worksheetIndex));
+
+    /// <summary>The table as the file writes it, before <see cref="ReadExcelFileAsync"/> puts its text in one form.</summary>
+    private static async Task<(List<Dictionary<string, string>> records, List<string> headers)> ReadExcelAsWrittenAsync(
+        string filePath,
+        bool hasHeader,
+        string? worksheetName,
+        int worksheetIndex)
     {
         if (!File.Exists(filePath))
         {

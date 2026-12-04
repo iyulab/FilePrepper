@@ -21,8 +21,15 @@ namespace FilePrepper.Utils;
 /// </remarks>
 public static class ParquetUtils
 {
+    /// <summary>Reads <paramref name="filePath"/> as a table — see the type's remarks for its columns.</summary>
+    /// <remarks>Column names and cells come back in NFC, the form every reader gives text in (<see cref="TextForms"/>).</remarks>
     public static async Task<(List<Dictionary<string, string>> records, List<string> headers)> ReadParquetFileAsync(
-        string filePath, CancellationToken cancellationToken = default)
+        string filePath, CancellationToken cancellationToken = default) =>
+        TextForms.InOneForm(await ReadParquetAsWrittenAsync(filePath, cancellationToken));
+
+    /// <summary>The table as the file writes it, before <see cref="ReadParquetFileAsync"/> puts its text in one form.</summary>
+    private static async Task<(List<Dictionary<string, string>> records, List<string> headers)> ReadParquetAsWrittenAsync(
+        string filePath, CancellationToken cancellationToken)
     {
         if (!File.Exists(filePath))
             throw new FileNotFoundException($"Parquet file not found: {filePath}");

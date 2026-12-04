@@ -13,6 +13,14 @@ internal static class TextForms
     public static string Nfc(string value) =>
         value.IsNormalized(NormalizationForm.FormC) ? value : value.Normalize(NormalizationForm.FormC);
 
+    /// <summary>A table as a reader returns it, with its column names and cells put in NFC (<see cref="Canonicalize"/>).</summary>
+    public static (List<Dictionary<string, string>> records, List<string> headers) InOneForm(
+        (List<Dictionary<string, string>> records, List<string> headers) table)
+    {
+        Canonicalize(table.records, table.headers);
+        return table;
+    }
+
     /// <summary>
     /// Puts the column names and the cells of a table read from a file in NFC, in place. A cell that is already in NFC (every ASCII
     /// one) is left as it is and costs one scan.

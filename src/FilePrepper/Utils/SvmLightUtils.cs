@@ -56,8 +56,14 @@ public static partial class SvmLightUtils
     /// <summary>Reads <paramref name="filePath"/> as a table — see the type's remarks for its columns.</summary>
     /// <exception cref="InvalidDataException">A token is not <c>index:value</c>, or a group-size file
     /// does not cover the rows exactly.</exception>
+    /// <remarks>Column names and cells come back in NFC, the form every reader gives text in (<see cref="TextForms"/>).</remarks>
     public static async Task<(List<Dictionary<string, string>> records, List<string> headers)> ReadSvmLightFileAsync(
-        string filePath, CancellationToken cancellationToken = default)
+        string filePath, CancellationToken cancellationToken = default) =>
+        TextForms.InOneForm(await ReadSvmLightAsWrittenAsync(filePath, cancellationToken));
+
+    /// <summary>The table as the file writes it, before <see cref="ReadSvmLightFileAsync"/> puts its text in one form.</summary>
+    private static async Task<(List<Dictionary<string, string>> records, List<string> headers)> ReadSvmLightAsWrittenAsync(
+        string filePath, CancellationToken cancellationToken)
     {
         if (!File.Exists(filePath))
             throw new FileNotFoundException($"SVMlight file not found: {filePath}");

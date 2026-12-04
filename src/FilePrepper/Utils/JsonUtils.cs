@@ -18,8 +18,14 @@ public static class JsonUtils
     /// shape logs and dataset exports are written in) is read as the array of its lines; so is a <c>.json</c> file whose
     /// content is that, which as one document is not valid JSON.
     /// </summary>
+    /// <remarks>Column names and cells come back in NFC, the form every reader gives text in (<see cref="TextForms"/>).</remarks>
     public static async Task<(List<Dictionary<string, string>> records, List<string> headers)> ReadJsonFileAsync(
-        string filePath, string? recordPath = null)
+        string filePath, string? recordPath = null) =>
+        TextForms.InOneForm(await ReadJsonAsWrittenAsync(filePath, recordPath));
+
+    /// <summary>The table as the file writes it, before <see cref="ReadJsonFileAsync"/> puts its text in one form.</summary>
+    private static async Task<(List<Dictionary<string, string>> records, List<string> headers)> ReadJsonAsWrittenAsync(
+        string filePath, string? recordPath)
     {
         if (!File.Exists(filePath))
             throw new FileNotFoundException($"JSON file not found: {filePath}");
