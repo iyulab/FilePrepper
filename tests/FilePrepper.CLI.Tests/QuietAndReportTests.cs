@@ -1,5 +1,5 @@
 using FilePrepper.CLI.Commands;
-using FluentAssertions;
+using AwesomeAssertions;
 using Spectre.Console;
 
 namespace FilePrepper.CLI.Tests;

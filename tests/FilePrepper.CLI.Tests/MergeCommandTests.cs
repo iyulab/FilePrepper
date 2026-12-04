@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using FilePrepper.CLI.Commands;
 
 namespace FilePrepper.CLI.Tests;

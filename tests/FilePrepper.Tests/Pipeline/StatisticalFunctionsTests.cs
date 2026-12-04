@@ -1,6 +1,6 @@
 using FilePrepper.Pipeline;
 using FilePrepper.Tasks.NormalizeData;
-using FluentAssertions;
+using AwesomeAssertions;
 using Xunit;
 
 namespace FilePrepper.Tests.Pipeline;

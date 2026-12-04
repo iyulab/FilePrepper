@@ -2,7 +2,7 @@ using FilePrepper.Pipeline;
 using FilePrepper.Tasks;
 using FilePrepper.Tasks.Explode;
 using FilePrepper.Utils;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Parquet.Serialization;
 

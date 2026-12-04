@@ -1,6 +1,6 @@
 using System.Text.RegularExpressions;
 using FilePrepper.CLI.Commands;
-using FluentAssertions;
+using AwesomeAssertions;
 
 namespace FilePrepper.CLI.Tests;
 

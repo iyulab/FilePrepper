@@ -1,6 +1,6 @@
 using FilePrepper.CLI;
 using FilePrepper.CLI.Commands;
-using FluentAssertions;
+using AwesomeAssertions;
 using Microsoft.Extensions.Logging;
 
 namespace FilePrepper.CLI.Tests;

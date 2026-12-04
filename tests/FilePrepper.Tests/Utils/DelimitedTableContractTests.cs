@@ -1,6 +1,6 @@
 using System.Text;
 using FilePrepper.Pipeline;
-using FluentAssertions;
+using AwesomeAssertions;
 
 namespace FilePrepper.Tests.Utils;
 
