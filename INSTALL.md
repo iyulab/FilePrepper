@@ -6,7 +6,7 @@
 
 ```bash
 # Install from NuGet (once published)
-dotnet tool install -g FilePrepper.CLI
+dotnet tool install -g fileprepper-cli
 
 # Verify installation
 fileprepper --help
@@ -35,7 +35,7 @@ cd src/FilePrepper.CLI
 dotnet pack -c Release
 
 # Install from local package
-dotnet tool install -g FilePrepper.CLI --add-source ./nupkg
+dotnet tool install -g fileprepper-cli --add-source ./nupkg
 
 # Verify
 fileprepper --help
@@ -61,14 +61,14 @@ dotnet run -- normalize -i data.csv -o output.csv -c "Age" -m MinMax
 
 ```bash
 # Update to latest version
-dotnet tool update -g FilePrepper.CLI
+dotnet tool update -g fileprepper-cli
 ```
 
 ## Uninstall
 
 ```bash
 # Remove global tool
-dotnet tool uninstall -g FilePrepper.CLI
+dotnet tool uninstall -g fileprepper-cli
 ```
 
 ## Verify Installation
@@ -134,13 +134,13 @@ echo 'export PATH="$PATH:$HOME/.dotnet/tools"' >> ~/.bashrc
 
 Update instead:
 ```bash
-dotnet tool update -g FilePrepper.CLI
+dotnet tool update -g fileprepper-cli
 ```
 
 Or reinstall:
 ```bash
-dotnet tool uninstall -g FilePrepper.CLI
-dotnet tool install -g FilePrepper.CLI
+dotnet tool uninstall -g fileprepper-cli
+dotnet tool install -g fileprepper-cli
 ```
 
 ### Package not found
@@ -148,7 +148,7 @@ dotnet tool install -g FilePrepper.CLI
 Clear NuGet cache and retry:
 ```bash
 dotnet nuget locals all --clear
-dotnet tool install -g FilePrepper.CLI
+dotnet tool install -g fileprepper-cli
 ```
 
 ### Permission denied
