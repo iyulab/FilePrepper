@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.15.1] - 2026-12-07
+
 ### Fixed
 
 - **A workbook, Parquet, JSON, SVMlight or XML file gives its text in one form (NFC), as delimited text already did.** A syllable written as its letters (NFD — the form many files written on macOS hold) was handed on as written by `ExcelUtils.ReadExcelFileAsync`, `ParquetUtils.ReadParquetFileAsync`, `JsonUtils.ReadJsonFileAsync`, `SvmLightUtils.ReadSvmLightFileAsync`, `DataPipeline.FromXmlAsync` and every `DataPipeline.FromFileAsync` of those formats, so the same table converted from one of them did not match itself read from CSV. The CLI's tasks were not affected.
