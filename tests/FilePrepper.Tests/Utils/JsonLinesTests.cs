@@ -100,4 +100,18 @@ public class JsonLinesTests : IDisposable
         Assert.Equal(3, records.Count);
         Assert.Contains("v", headers);
     }
+
+    [Theory]
+    [InlineData("[{\"a\": 0.1, \"b\": 0.2}, {\"a\": ", "cut off")]
+    [InlineData("[{\"a\": ", "cut off")]
+    [InlineData("[{\"a\": 1}] x", "line 1, position")]
+    public async Task A_json_file_that_does_not_parse_is_described_without_the_parser_s_own_words(string text, string said)
+    {
+        var error = await Assert.ThrowsAsync<JsonException>(() => JsonUtils.ReadJsonFileAsync(Write("cut.json", text)));
+
+        Assert.Contains(said, error.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("LineNumber", error.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("BytePositionInLine", error.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("depth", error.Message, StringComparison.Ordinal);
+    }
 }

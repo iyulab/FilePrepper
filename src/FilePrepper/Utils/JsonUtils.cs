@@ -120,8 +120,23 @@ public static class JsonUtils
         }
         catch (JsonException ex)
         {
-            return $"{Path.GetFileName(filePath)} is not valid JSON ({ex.Message}). A JSON file is read as an array of objects (or one object); one object per line is read as JSON Lines (.jsonl or .ndjson), and then every line has to be a JSON object.";
+            return $"{Path.GetFileName(filePath)} is not valid JSON: {WhereItBreaks(ex, text)}. A JSON file is read as an array of objects (or one object); one object per line is read as JSON Lines (.jsonl or .ndjson), and then every line has to be a JSON object.";
         }
+    }
+
+    // Where and how the text stops being JSON, in the reader's words: the parser's own message names its internals ("Expected depth to
+    // be zero", "LineNumber: 0 | BytePositionInLine: 24").
+    private static string WhereItBreaks(JsonException ex, string text)
+    {
+        var line = (ex.LineNumber ?? 0) + 1;
+        var position = (ex.BytePositionInLine ?? 0) + 1;
+        if (ex.Message.StartsWith("Expected depth to be zero at the end of the JSON payload", StringComparison.Ordinal)
+            || ex.Message.Contains("end of data", StringComparison.OrdinalIgnoreCase)
+            || ex.Message.Contains("reached the end", StringComparison.OrdinalIgnoreCase))
+            return $"it ends at line {line}, position {position}, before an object or array is closed (the file may be cut off)";
+        if (string.IsNullOrWhiteSpace(text))
+            return "it is empty";
+        return $"line {line}, position {position} is not where a JSON value can continue";
     }
 
     private static (List<Dictionary<string, string>> records, List<string> headers) ReadRecordPath(
