@@ -70,7 +70,7 @@ public static class DataFileFormats
             return IsWorkbook(path)
                 ? DataFileFormat.Excel
                 : throw new NotSupportedException(
-                    $"This is a zip container that holds no workbook (an archive, or another kind of Office document), not a table; FilePrepper reads {string.Join(", ", ReadableExtensions)}. ({path})");
+                    $"{Path.GetFileName(path)} is a zip file that holds no workbook (an archive, or another kind of Office document), not a table. A table is read from {string.Join(", ", ReadableExtensions)}.");
         return SvmLightUtils.LooksLikeSvmLight(path) ? DataFileFormat.SvmLight : DataFileFormat.Csv;
     }
 

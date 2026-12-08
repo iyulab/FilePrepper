@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - **A JSON file that does not parse is described in the reader's words.** The message carried the parser's own text («Expected depth to be zero at the end of the JSON payload … LineNumber: 0 | BytePositionInLine: 24»); it now says where the text stops being JSON, and that a file which ends before an object or array is closed may be cut off.
+- **A zip file that holds no workbook is refused by its file name.** The message named the library and the file's full path, which a server passed on to its caller.
 
 ## [0.15.1] - 2026-12-07
 
