@@ -61,6 +61,14 @@ public class AggregateTask : BaseTask<AggregateOption>
                 // 집계 계산
                 foreach (var aggCol in Options.AggregateColumns)
                 {
+                    // A count is of the cells that hold something — a date or a name counts as much as a number — and is 0 for none.
+                    if (aggCol.Function == AggregateFunction.Count)
+                    {
+                        result[GetAggregateColumnName(aggCol)] = NumberText.Format(
+                            group.Value.Count(record => !string.IsNullOrWhiteSpace(record[aggCol.ColumnName])));
+                        continue;
+                    }
+
                     var values = new List<double>();
                     foreach (var record in group.Value)
                     {
@@ -76,6 +84,7 @@ public class AggregateTask : BaseTask<AggregateOption>
                         }
                     }
 
+                    // With no values the other functions have nothing to give and leave the cell empty.
                     if (values.Count != 0)
                     {
                         var aggregateValue = CalculateAggregate(values, aggCol.Function);

@@ -93,6 +93,14 @@ public class GroupedDataPipeline
                              ?? $"_{method.ToString().ToLowerInvariant()}";
                 var outputColumn = $"{column}{suffix}";
 
+                // A count is of the cells that hold something — a date or a name counts as much as a number — and is 0 for none.
+                if (method == AggregationMethod.Count)
+                {
+                    resultRow[outputColumn] = NumberText.Format(
+                        group.Count(row => row.TryGetValue(column, out var v) && !string.IsNullOrWhiteSpace(v)));
+                    continue;
+                }
+
                 // Extract numeric values from the group
                 var values = group
                     .Select(row => row.TryGetValue(column, out var v) ? v : string.Empty)
@@ -101,14 +109,13 @@ public class GroupedDataPipeline
                     .Select(NumberText.Parse)
                     .ToList();
 
-                if (values.Any())
+                if (values.Count != 0)
                 {
                     var aggregatedValue = CalculateAggregation(values, method);
                     resultRow[outputColumn] = NumberText.Format(aggregatedValue);
                 }
                 else
                 {
-                    // No valid values - store empty string
                     resultRow[outputColumn] = string.Empty;
                 }
             }

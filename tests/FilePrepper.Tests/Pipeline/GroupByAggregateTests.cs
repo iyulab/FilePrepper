@@ -282,6 +282,24 @@ public class GroupByAggregateTests
     }
 
     [Fact]
+    public void GroupBy_AGroupWithNoValues_CountsZero_AndHasNoMean()
+    {
+        var data = DataPipeline.FromData(new[]
+        {
+            new Dictionary<string, string> { ["group"] = "A", ["value"] = "10" },
+            new Dictionary<string, string> { ["group"] = "B", ["value"] = "" },
+        });
+
+        var rows = data.GroupBy("group")
+            .Aggregate(new[] { ("value", AggregationMethod.Count), ("value", AggregationMethod.Mean) })
+            .ToDataFrame().Rows;
+
+        var b = rows.Single(r => r["group"] == "B");
+        b["value_count"].Should().Be("0");
+        b["value_mean"].Should().BeEmpty();
+    }
+
+    [Fact]
     public void GroupBy_WithNullOrEmptyKeys_ExcludesThoseRows()
     {
         // Arrange

@@ -16,7 +16,7 @@ public class AggregateCellsTests : TaskBaseTest<AggregateTask>
     {
     }
 
-    private string[] Run(string[] groupBy, string[] lines)
+    private string[] Run(string[] groupBy, string[] lines, AggregateFunction function = AggregateFunction.Sum)
     {
         WriteTestFileLines(lines);
         var options = new AggregateOption
@@ -24,7 +24,7 @@ public class AggregateCellsTests : TaskBaseTest<AggregateTask>
             InputPath = _testInputPath,
             OutputPath = _testOutputPath,
             GroupByColumns = groupBy,
-            AggregateColumns = [new AggregateColumn { ColumnName = "v", Function = AggregateFunction.Sum, OutputColumnName = "total" }],
+            AggregateColumns = [new AggregateColumn { ColumnName = "v", Function = function, OutputColumnName = "total" }],
         };
 
         Assert.True(new AggregateTask(_mockLogger.Object).Execute(new TaskContext(options)));
@@ -51,5 +51,21 @@ public class AggregateCellsTests : TaskBaseTest<AggregateTask>
         var lines = Run(["g", "h"], ["g,h,v", "a|b,c,1", "a|b,c,2", "a,b|c,10", "a,b|c,20"]);
 
         Assert.Equal(["g,h,total", "a|b,c,3", "a,b|c,30"], lines);
+    }
+
+    [Fact]
+    public void A_group_with_no_values_counts_zero_and_has_no_sum()
+    {
+        string[] lines = ["g,v", "a,1", "a,2", "b,", "b,"];
+
+        Assert.Equal(["g,total", "a,2", "b,0"], Run(["g"], lines, AggregateFunction.Count));
+        Assert.Equal(["g,total", "a,3", "b,"], Run(["g"], lines, AggregateFunction.Sum));
+    }
+
+    [Fact]
+    public void A_count_counts_the_cells_that_hold_something_not_only_numbers()
+    {
+        // As a count of orders by their dates: the dates are no numbers, and each one is an order.
+        Assert.Equal(["g,total", "a,2", "b,1"], Run(["g"], ["g,v", "a,2026-01-02", "a,2026-01-05", "b,x", "b,"], AggregateFunction.Count));
     }
 }

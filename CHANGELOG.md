@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **`aggregate`'s `Count` counts the cells that hold something, and is 0 for a group with none.** It counted only cells that read
+  as numbers, so a count of a date or a name column (`OrderDate:Count:Orders`, as the guide shows) came out empty, and a group
+  whose cells were all empty got an empty cell rather than 0. It now counts every non-empty cell, as a count of rows with a value
+  is commonly understood. The other functions still read numbers only and leave the cell empty when there are none. The same
+  holds for `Count` in the library's grouped pipeline.
+
 ## [0.15.2] - 2026-12-14
 
 ### Fixed
