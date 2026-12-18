@@ -27,7 +27,7 @@ public class AggregateCommand : BaseCommand
 
         _groupByOption = new Option<string[]>("--group-by", new[] { "-g" }) { Description = "Columns to group by", CustomParser = result => ListOption.Split(result), Required = true };
 
-        _aggregatesOption = new Option<string[]>("--aggregates", new[] { "-a" }) { Description = "Aggregate functions in format column:function:output (e.g. Sales:Sum:TotalSales). Functions: Sum, Average, Count, Min, Max", CustomParser = result => ListOption.Split(result), Required = true };
+        _aggregatesOption = new Option<string[]>("--aggregates", new[] { "-a" }) { Description = "Aggregates as column:function:output (e.g. Sales:Sum:TotalSales). Several are separated by commas or spaces, or given by repeating -a. Functions: Sum, Average, Count (0 for a group with no values), Min, Max", CustomParser = result => ListOption.Split(result), AllowMultipleArgumentsPerToken = true, Required = true };
 
         _appendOption = new Option<bool>("--append-to-source") { Description = "Append result to source file", DefaultValueFactory = _ => false };
 

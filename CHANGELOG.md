@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   whose cells were all empty got an empty cell rather than 0. It now counts every non-empty cell, as a count of rows with a value
   is commonly understood. The other functions still read numbers only and leave the cell empty when there are none. The same
   holds for `Count` in the library's grouped pipeline.
+- **`aggregate -a` takes several aggregates separated by spaces**, as `merge -i` takes several files — the form was refused as an
+  unrecognized argument. Commas and a repeated `-a` work as before, and the help now names all three.
 
 ## [0.15.2] - 2026-12-14
 
