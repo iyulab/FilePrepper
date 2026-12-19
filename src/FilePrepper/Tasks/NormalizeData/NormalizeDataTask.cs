@@ -1,8 +1,11 @@
+using FilePrepper.Pipeline;
 using FilePrepper.Utils;
+
 namespace FilePrepper.Tasks.NormalizeData;
 
 /// <summary>
-/// A task that normalizes numeric columns using either Min-Max or Z-score
+/// Brings numeric columns to one scale (<see cref="NormalizationMethod"/>). Each cell is taken by itself: one that is not a number stays as
+/// it is and counts in nothing, whatever the rest of its row holds.
 /// </summary>
 public class NormalizeDataTask : BaseTask<NormalizeDataOption>
 {
@@ -15,116 +18,60 @@ public class NormalizeDataTask : BaseTask<NormalizeDataOption>
     protected override Task<List<Dictionary<string, string>>> ProcessRecordsAsync(
         List<Dictionary<string, string>> records)
     {
-        // 1) Filter columns to only those that actually exist in the CSV
-        //    If there's no record, fallback to empty set
-        var firstRecord = records.FirstOrDefault();
-        var existingHeaders = firstRecord == null
-            ? new HashSet<string>()
-            : new HashSet<string>(firstRecord.Keys);
-
-        var numericCols = ColumnsNamed(Options.TargetColumns)
-            .Where(c => existingHeaders.Contains(c))
-            .ToArray();
-
-        // If no matching columns exist, just return records as-is
-        if (numericCols.Length == 0)
+        foreach (var column in ColumnsNamed(Options.TargetColumns))
         {
-            return Task.FromResult(records);
-        }
-
-        // 2) Prepare to gather stats: min, max, mean, stdDev
-        var columnStats = new Dictionary<string, (double min, double max, double mean, double stdDev)>();
-        var colValuesDict = numericCols.ToDictionary(c => c, c => new List<double>());
-
-        // 3) Parse and collect numeric values
-        foreach (var rec in records)
-        {
-            // ValidateNumericColumns will parse only the columns in numericCols
-            // If a value is invalid (including "NaN" after our new parser logic), 
-            // we either skip or use DefaultValue, depending on IgnoreErrors.
-            if (rec.ValidateNumericColumns(numericCols, out var numericValues,
-                Options.IgnoreErrors, Options.DefaultValue))
-            {
-                // Gather values for stats
-                foreach (var col in numericCols)
-                {
-                    colValuesDict[col].Add(numericValues[col]);
-                }
-            }
-        }
-
-        // 4) Compute stats
-        foreach (var col in numericCols)
-        {
-            var values = colValuesDict[col];
-            if (values.Count == 0)
-            {
-                // No valid data => set stats to 0
-                columnStats[col] = (0, 0, 0, 0);
+            var numbers = records.Select(record => NumberOf(record.GetValueOrDefault(column))).OfType<double>().ToList();
+            if (numbers.Count == 0)
                 continue;
-            }
 
-            double minVal = values.Min();
-            double maxVal = values.Max();
-            double meanVal = values.Average();
-            double stdVal = 0.0;
-
-            if (values.Count > 1)
+            var scale = ScaleOf(column, numbers);
+            foreach (var record in records)
             {
-                double variance = values.Average(v => Math.Pow(v - meanVal, 2));
-                stdVal = Math.Sqrt(variance);
-            }
-
-            columnStats[col] = (minVal, maxVal, meanVal, stdVal);
-        }
-
-        // 5) Apply normalization
-        foreach (var rec in records)
-        {
-            if (rec.ValidateNumericColumns(numericCols, out var numericValues,
-                Options.IgnoreErrors, Options.DefaultValue))
-            {
-                foreach (var col in numericCols)
-                {
-                    var stats = columnStats[col];
-                    double originalVal = numericValues[col];
-
-                    double newVal;
-                    if (Options.Method == NormalizationMethod.MinMax)
-                    {
-                        double range = stats.max - stats.min;
-                        if (Math.Abs(range) < 1e-12)
-                        {
-                            // All values identical => just set to MinValue
-                            newVal = Options.MinValue;
-                        }
-                        else
-                        {
-                            double scaled01 = (originalVal - stats.min) / range;
-                            newVal = scaled01 * (Options.MaxValue - Options.MinValue)
-                                     + Options.MinValue;
-                        }
-                    }
-                    else // ZScore
-                    {
-                        if (Math.Abs(stats.stdDev) < 1e-12)
-                        {
-                            // Zero variance => set to mean
-                            newVal = stats.mean;
-                        }
-                        else
-                        {
-                            newVal = (originalVal - stats.mean) / stats.stdDev;
-                        }
-                    }
-
-                    // Convert to string
-                    rec[col] = NumberText.Format(newVal);
-                }
+                if (NumberOf(record.GetValueOrDefault(column)) is { } number)
+                    record[column] = NumberText.Format(scale(number));
             }
         }
 
         return Task.FromResult(records);
+    }
+
+    /// <summary>The number in a cell; with errors ignored, the default value stands for one that holds none.</summary>
+    private double? NumberOf(string? cell) =>
+        NumberText.TryParse(cell, out var number) || (Options.IgnoreErrors && NumberText.TryParse(Options.DefaultValue, out number))
+            ? number
+            : null;
+
+    private Func<double, double> ScaleOf(string column, List<double> numbers)
+    {
+        switch (Options.Method)
+        {
+            case NormalizationMethod.MinMax:
+                double min = numbers.Min(), range = numbers.Max() - min;
+                return Math.Abs(range) < 1e-12
+                    ? _ => Options.MinValue
+                    : number => (number - min) / range * (Options.MaxValue - Options.MinValue) + Options.MinValue;
+
+            case NormalizationMethod.ZScore:
+                var mean = numbers.Average();
+                var deviation = Math.Sqrt(numbers.Average(number => Math.Pow(number - mean, 2)));
+                return deviation < 1e-12 ? _ => mean : number => (number - mean) / deviation;
+
+            case NormalizationMethod.Robust:
+                numbers.Sort();
+                var quartile = ColumnStatistics.PercentileOfSorted(numbers, 0.25);
+                var spread = ColumnStatistics.PercentileOfSorted(numbers, 0.75) - quartile;
+                if (spread == 0)
+                {
+                    throw new InvalidOperationException(
+                        $"Cannot apply Robust normalization: column '{column}' has zero IQR (Q1 = Q3 = {NumberText.Format(quartile)})");
+                }
+
+                var median = ColumnStatistics.PercentileOfSorted(numbers, 0.5);
+                return number => (number - median) / spread;
+
+            default:
+                throw new ArgumentException($"Unsupported normalization method: {Options.Method}");
+        }
     }
 
     protected override IEnumerable<string> GetRequiredColumns() => Options.TargetColumns;

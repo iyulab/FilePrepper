@@ -74,7 +74,7 @@ fileprepper normalize --input <input> --output <output> --columns <columns> --me
 | Option | Description |
 |--------|-------------|
 | `-c`, `--columns` `<columns>` | Columns to normalize (required) |
-| `-m`, `--method` `<method>` | Normalization method (MinMax/ZScore) (required) |
+| `-m`, `--method` `<method>` | Normalization method (MinMax/ZScore/Robust) (required) |
 | `--min` `<min>` | Min value for MinMax scaling [default: 0] |
 | `--max` `<max>` | Max value for MinMax scaling [default: 1] |
 

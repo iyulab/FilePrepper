@@ -29,10 +29,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `DataPipeline.Join` refuses a name in `selectColumns` that the right table does not have; the column was left out of matched rows and empty in the others.
 - **Breaking: `remove-constants --report-only` writes no file.** It asked for an `--output` and wrote a copy of the input there; it now needs none, and
   writes none when one is given. `--output` is still required otherwise.
+- **Breaking:** `CsvUtils.ParseNumericColumns` and `CsvUtils.ValidateNumericColumns` are gone; nothing used them. `CsvUtils.TryParseNumeric` reads one cell.
 - `remove-constants` reads a delimited file a row at a time instead of holding it.
 
 ### Fixed
 
+- **`normalize` no longer leaves a number as it was because another column of its row is empty.** With two columns or more, a row that had no number
+  in one of them was passed over whole, so a column came out with scaled and unscaled numbers side by side and success reported, and its least,
+  greatest and mean were those of the complete rows only. Each cell is now taken by itself, as `scale` does.
+- **`normalize --method Robust` is (value - median) / interquartile range**, as in `DataPipeline.Normalize`. It gave z-scores. A column whose quartiles
+  are one value is refused.
 - `DataPipeline.Join` with keys of different names lost the key of a right row with no match (`Right`, `Outer`), wrote over a left column whose name a
   prefixed right column came to, and gave no columns when no row matched.
 
