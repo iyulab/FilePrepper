@@ -97,6 +97,16 @@ public class PipelineTransformationsTests
     }
 
     [Fact]
+    public void ReplaceValues_KeepsApartNumbersThatOnlyADoubleTakesForOne()
+    {
+        Column("12345678901234567", "12345678901234568", "12345678901234567.0")
+            .ReplaceValues(["V"], new Dictionary<string, string> { ["12345678901234567"] = "" })
+            .GetColumn("V").Should().Equal("", "12345678901234568", "");
+        Column("0", "1e-30", "1e300").ReplaceValues(["V"], new Dictionary<string, string> { ["0"] = "" })
+            .GetColumn("V").Should().Equal("", "1e-30", "1e300");
+    }
+
+    [Fact]
     public void ReplaceValues_RefusesAColumnThatIsNotThere_AndNothingToReplace()
     {
         var pipeline = Column("99");
