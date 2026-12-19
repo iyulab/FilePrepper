@@ -6,7 +6,7 @@ namespace FilePrepper.Tasks.DateTimeOps;
 
 /// <summary>
 /// Rewrites a date column in another format, converts Excel serial numbers, or splits a date into numeric features;
-/// see <see cref="DateTimeOption"/>. Works on the records directly, without <see cref="DataPipeline"/>.
+/// see <see cref="DateTimeOption"/>.
 /// </summary>
 public class DateTimeTask : BaseTask<DateTimeOption>
 {
@@ -14,44 +14,34 @@ public class DateTimeTask : BaseTask<DateTimeOption>
     /// <param name="logger">Where progress is logged.</param>
     public DateTimeTask(ILogger<DateTimeTask> logger) : base(logger) { }
 
-    protected override async Task<List<Dictionary<string, string>>> ProcessRecordsAsync(
-        List<Dictionary<string, string>> records)
+    protected override bool WorksRowByRow => true;
+
+    protected override RowWork PlanRows(IReadOnlyList<string> headers, IEnumerable<Dictionary<string, string>> rows)
     {
         _logger.LogInformation("Starting DateTime operation: {Mode}", Options.Mode);
         _logger.LogInformation("  Target column: {Column}", Options.Column);
 
-        switch (Options.Mode)
+        return Options.Mode switch
         {
-            case DateTimeMode.Parse:
-                return await ParseDateTimeAsync(records);
-
-            case DateTimeMode.ParseExcel:
-                return await ParseExcelDateAsync(records);
-
-            case DateTimeMode.ExtractFeatures:
-                return await ExtractFeaturesAsync(records);
-
-            default:
-                throw new ArgumentException($"Unknown DateTime mode: {Options.Mode}");
-        }
+            DateTimeMode.Parse => Rewrite(headers, value =>
+                DateText.TryParseExact(value, Options.InputFormat!, out var date) ? DateText.Format(date, Options.OutputFormat) : null),
+            DateTimeMode.ParseExcel => Rewrite(headers, FromExcel),
+            DateTimeMode.ExtractFeatures => ExtractFeatures(headers),
+            _ => throw new ArgumentException($"Unknown DateTime mode: {Options.Mode}")
+        };
     }
 
-    private async Task<List<Dictionary<string, string>>> ParseDateTimeAsync(
-        List<Dictionary<string, string>> records)
+    /// <summary>The column in the output format; a value that is no date stays as it is.</summary>
+    private RowWork Rewrite(IReadOnlyList<string> headers, Func<string, string?> dateOf)
     {
-        _logger.LogInformation("  Parsing format: {InputFormat} → {OutputFormat}",
-            Options.InputFormat, Options.OutputFormat);
-
-        int successCount = 0;
-        int failCount = 0;
-
-        foreach (var record in records)
+        int successCount = 0, failCount = 0;
+        return new RowWork(headers, record =>
         {
             if (record.TryGetValue(Options.Column, out var value) && !string.IsNullOrEmpty(value))
             {
-                if (DateText.TryParseExact(value, Options.InputFormat!, out var parsedDate))
+                if (dateOf(value) is { } date)
                 {
-                    record[Options.Column] = DateText.Format(parsedDate, Options.OutputFormat);
+                    record[Options.Column] = date;
                     successCount++;
                 }
                 else
@@ -60,81 +50,48 @@ public class DateTimeTask : BaseTask<DateTimeOption>
                     failCount++;
                 }
             }
-        }
 
-        _logger.LogInformation("✓ Parsed {SuccessCount} records ({FailCount} failed)",
-            successCount, failCount);
-
-        return await Task.FromResult(records);
+            return record;
+        }, () => _logger.LogInformation("✓ Parsed {SuccessCount} records ({FailCount} failed)", successCount, failCount));
     }
 
-    private async Task<List<Dictionary<string, string>>> ParseExcelDateAsync(
-        List<Dictionary<string, string>> records)
+    private string? FromExcel(string value)
     {
-        _logger.LogInformation("  Parsing Excel dates → {OutputFormat}", Options.OutputFormat);
+        if (!NumberText.TryParse(value, out var serial))
+            return null;
 
-        int successCount = 0;
-        int failCount = 0;
-
-        foreach (var record in records)
+        try
         {
-            if (record.TryGetValue(Options.Column, out var value) && !string.IsNullOrEmpty(value))
-            {
-                if (NumberText.TryParse(value, out var excelDate))
-                {
-                    try
-                    {
-                        // Excel dates: 1 = 1900-01-01, add days
-                        var baseDate = new DateTime(1899, 12, 30); // Excel epoch
-                        var parsedDate = baseDate.AddDays(excelDate);
-                        record[Options.Column] = DateText.Format(parsedDate, Options.OutputFormat);
-                        successCount++;
-                    }
-                    catch
-                    {
-                        _logger.LogWarning("Failed to convert Excel date: {Value}", value);
-                        failCount++;
-                    }
-                }
-                else
-                {
-                    failCount++;
-                }
-            }
+            // Excel dates: 1 = 1900-01-01, add days
+            return DateText.Format(new DateTime(1899, 12, 30).AddDays(serial), Options.OutputFormat);
         }
-
-        _logger.LogInformation("✓ Parsed {SuccessCount} Excel dates ({FailCount} failed)",
-            successCount, failCount);
-
-        return await Task.FromResult(records);
+        catch (ArgumentOutOfRangeException)
+        {
+            return null;
+        }
     }
 
-    private async Task<List<Dictionary<string, string>>> ExtractFeaturesAsync(
-        List<Dictionary<string, string>> records)
+    private RowWork ExtractFeatures(IReadOnlyList<string> headers)
     {
-        var features = DateTimeOption.ParseFeatures(Options.Features);
-        var wanted = FeatureColumns(features);
-        var featureNames = wanted.Select(feature => feature.Suffix).ToList();
+        var wanted = FeatureColumns(DateTimeOption.ParseFeatures(Options.Features))
+            .Select(feature => (Column: $"{Options.Column}_{feature.Suffix}", feature.Value)).ToList();
+        var output = headers.Union(wanted.Select(feature => feature.Column), StringComparer.Ordinal)
+            .Where(column => !Options.RemoveOriginal || column != Options.Column).ToList();
 
-        _logger.LogInformation("  Extracting features: {Features}", string.Join(", ", featureNames));
-
-        int successCount = 0;
-        int failCount = 0;
-
-        foreach (var record in records)
+        int successCount = 0, failCount = 0;
+        return new RowWork(output, record =>
         {
             // Every row carries every feature column, empty where its date could not be read: the columns are the command's,
             // not those of whichever row happened to come first.
-            foreach (var (suffix, _) in wanted)
-                record[$"{Options.Column}_{suffix}"] = string.Empty;
+            foreach (var (column, _) in wanted)
+                record[column] = string.Empty;
 
             if (record.TryGetValue(Options.Column, out var value) && !string.IsNullOrEmpty(value))
             {
-                if (TryParseDateTime(value, out var parsedDate))
+                if (DateText.TryParse(value, out var date))
                 {
-                    foreach (var (suffix, valueOf) in wanted)
-                        record[$"{Options.Column}_{suffix}"] = valueOf(parsedDate);
-
+                    foreach (var (column, valueOf) in wanted)
+                        record[column] = valueOf(date);
                     successCount++;
                 }
                 else
@@ -143,21 +100,12 @@ public class DateTimeTask : BaseTask<DateTimeOption>
                     failCount++;
                 }
             }
-        }
 
-        if (Options.RemoveOriginal)
-        {
-            foreach (var record in records)
-            {
+            if (Options.RemoveOriginal)
                 record.Remove(Options.Column);
-            }
-            _logger.LogInformation("  ✓ Removed original column: {Column}", Options.Column);
-        }
-
-        _logger.LogInformation("✓ Extracted {FeatureCount} features from {SuccessCount} records ({FailCount} failed)",
-            featureNames.Count, successCount, failCount);
-
-        return await Task.FromResult(records);
+            return record;
+        }, () => _logger.LogInformation("✓ Extracted {FeatureCount} features from {SuccessCount} records ({FailCount} failed)",
+            wanted.Count, successCount, failCount));
     }
 
     /// <summary>The columns each feature makes, in the order they are written, and how a date gives their value.</summary>
@@ -177,8 +125,6 @@ public class DateTimeTask : BaseTask<DateTimeOption>
         };
         return [.. all.Where(feature => features.HasFlag(feature.Flag)).Select(feature => (feature.Suffix, feature.Value))];
     }
-
-    private static bool TryParseDateTime(string value, out DateTime result) => DateText.TryParse(value, out result);
 
     protected override IEnumerable<string> GetRequiredColumns() => new[] { Options.Column };
 

@@ -1,6 +1,8 @@
 using FilePrepper.Utils;
+
 namespace FilePrepper.Tasks.ScaleData;
 
+/// <summary>Scales the numbers of columns; a cell that is not a number stays as it is.</summary>
 public class ScaleDataTask : BaseTask<ScaleDataOption>
 {
     public ScaleDataTask(ILogger<ScaleDataTask> logger) : base(logger)
@@ -9,62 +11,22 @@ public class ScaleDataTask : BaseTask<ScaleDataOption>
 
     protected override IEnumerable<string> GetRequiredColumns() => Options.ScaleColumns.Select(column => column.ColumnName);
 
-    protected override async Task<List<Dictionary<string, string>>> ProcessRecordsAsync(
-        List<Dictionary<string, string>> records)
+    protected override bool WorksRowByRow => true;
+
+    protected override RowWork PlanRows(IReadOnlyList<string> headers, IEnumerable<Dictionary<string, string>> rows) =>
+        new(headers, ColumnStep.Prepare(Options.ScaleColumns.Select(column => new ScaleStep(
+            column.ColumnName, NumberText.TryParse, column.Method == ScaleMethod.MinMax ? MinMax : Standardization,
+            needsDeviation: column.Method == ScaleMethod.Standardization)), rows));
+
+    private static Func<double, double> MinMax(NumberRange numbers)
     {
-        foreach (var colOption in Options.ScaleColumns)
-        {
-            await ScaleColumn(records, colOption);
-        }
-        return records;
+        var (min, range) = (numbers.Min, numbers.Max - numbers.Min);
+        return number => range == 0 ? 0 : (number - min) / range;
     }
 
-    private Task ScaleColumn(
-        List<Dictionary<string, string>> records,
-        ScaleColumnOption colOption)
+    private static Func<double, double> Standardization(NumberRange numbers)
     {
-        // 유효한 수치형 값 추출
-        var numericValues = records
-            .Select(r => r.GetValueOrDefault(colOption.ColumnName))
-            .Where(v => NumberText.TryParse(v, out _))
-            .Select(v => NumberText.Parse(v!))
-            .ToList();
-
-        if (numericValues.Count == 0)
-        {
-            return Task.CompletedTask;
-        }
-
-        if (colOption.Method == ScaleMethod.MinMax)
-        {
-            double min = numericValues.Min();
-            double max = numericValues.Max();
-
-            foreach (var record in records)
-            {
-                if (NumberText.TryParse(record.GetValueOrDefault(colOption.ColumnName), out double value))
-                {
-                    double scaled = (max - min == 0) ? 0 : (value - min) / (max - min);
-                    record[colOption.ColumnName] = scaled.ToString(System.Globalization.CultureInfo.InvariantCulture);
-                }
-            }
-        }
-        else if (colOption.Method == ScaleMethod.Standardization)
-        {
-            double mean = numericValues.Average();
-            double sumSquares = numericValues.Sum(v => (v - mean) * (v - mean));
-            double std = Math.Sqrt(sumSquares / numericValues.Count);
-
-            foreach (var record in records)
-            {
-                if (NumberText.TryParse(record.GetValueOrDefault(colOption.ColumnName), out double value))
-                {
-                    double scaled = (std == 0) ? 0 : (value - mean) / std;
-                    record[colOption.ColumnName] = scaled.ToString(System.Globalization.CultureInfo.InvariantCulture);
-                }
-            }
-        }
-
-        return Task.CompletedTask;
+        var (mean, deviation) = (numbers.Mean, numbers.Deviation);
+        return number => deviation == 0 ? 0 : (number - mean) / deviation;
     }
 }

@@ -31,6 +31,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   writes none when one is given. `--output` is still required otherwise.
 - **Breaking:** `CsvUtils.ParseNumericColumns` and `CsvUtils.ValidateNumericColumns` are gone; nothing used them. `CsvUtils.TryParseNumeric` reads one cell.
 - `remove-constants` reads a delimited file a row at a time instead of holding it.
+- `fill-missing`, `scale`, `normalize`, `extract-date`, `datetime` and `column-interaction` do too: 2,000,000 rows of 8 columns (80 MB) took 1.8 to 2.0 GB
+  and take 50 to 75 MB. `scale` and `normalize` keep a few running values of a column and read the file once or twice more to have them; a mean, a median
+  and `Robust` keep the numbers of their column, a backward fill and an interpolation the ends of its gaps. The output replaces an existing file only when
+  it is complete. `column-interaction` refuses an output column the file already has also when the file has no rows.
 
 ### Fixed
 

@@ -10,40 +10,30 @@ public class ColumnInteractionTask : BaseTask<ColumnInteractionOption>
     {
     }
 
-    protected override async Task<List<Dictionary<string, string>>> ProcessRecordsAsync(
-        List<Dictionary<string, string>> records)
+    protected override bool WorksRowByRow => true;
+
+    protected override RowWork PlanRows(IReadOnlyList<string> headers, IEnumerable<Dictionary<string, string>> rows)
     {
-        // 헤더 검증
-        var headers = records.FirstOrDefault()?.Keys.ToList() ?? new List<string>();
-        if (headers.Contains(Options.OutputColumn))
+        if (headers.Contains(Options.OutputColumn, StringComparer.Ordinal))
         {
             throw new ValidationException($"Output column already exists: {Options.OutputColumn}",
                 ValidationExceptionErrorCode.General);
         }
 
-        // 컬럼 연산 수행
-        await Task.Run(() =>
+        return new RowWork([.. headers, Options.OutputColumn], record =>
         {
-            foreach (var record in records)
+            try
             {
-                try
-                {
-                    record[Options.OutputColumn] = ProcessRecord(record);
-                }
-                catch (ValidationException) when (Options.IgnoreErrors)
-                {
-                    _logger.LogWarning("Error processing row");
-                    record[Options.OutputColumn] = Options.DefaultValue ?? string.Empty;
-                }
-                catch (Exception ex) when (Options.IgnoreErrors)
-                {
-                    _logger.LogWarning("Error processing row: {Error}", ex.Message);
-                    record[Options.OutputColumn] = Options.DefaultValue ?? string.Empty;
-                }
+                record[Options.OutputColumn] = ProcessRecord(record);
             }
-        });
+            catch (Exception ex) when (Options.IgnoreErrors)
+            {
+                _logger.LogWarning("Error processing row: {Error}", ex.Message);
+                record[Options.OutputColumn] = Options.DefaultValue ?? string.Empty;
+            }
 
-        return records;
+            return record;
+        });
     }
 
     private string ProcessRecord(Dictionary<string, string> record)

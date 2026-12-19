@@ -1,4 +1,5 @@
 using FilePrepper.Pipeline;
+using FilePrepper.Tasks.ScaleData;
 using FilePrepper.Utils;
 
 namespace FilePrepper.Tasks.NormalizeData;
@@ -9,70 +10,73 @@ namespace FilePrepper.Tasks.NormalizeData;
 /// </summary>
 public class NormalizeDataTask : BaseTask<NormalizeDataOption>
 {
+    /// <summary>A range or a deviation below this is that of one value.</summary>
+    private const double NoSpread = 1e-12;
+
     public NormalizeDataTask(ILogger<NormalizeDataTask> logger) : base(logger)
     {
     }
 
     protected override bool TakesColumnPatterns => true;
 
-    protected override Task<List<Dictionary<string, string>>> ProcessRecordsAsync(
-        List<Dictionary<string, string>> records)
+    protected override bool WorksRowByRow => true;
+
+    protected override RowWork PlanRows(IReadOnlyList<string> headers, IEnumerable<Dictionary<string, string>> rows) =>
+        new(headers, ColumnStep.Prepare(ColumnsNamed(Options.TargetColumns).Select(StepFor), rows));
+
+    private ColumnStep StepFor(string column) => Options.Method switch
     {
-        foreach (var column in ColumnsNamed(Options.TargetColumns))
-        {
-            var numbers = records.Select(record => NumberOf(record.GetValueOrDefault(column))).OfType<double>().ToList();
-            if (numbers.Count == 0)
-                continue;
-
-            var scale = ScaleOf(column, numbers);
-            foreach (var record in records)
-            {
-                if (NumberOf(record.GetValueOrDefault(column)) is { } number)
-                    record[column] = NumberText.Format(scale(number));
-            }
-        }
-
-        return Task.FromResult(records);
-    }
+        NormalizationMethod.MinMax => new ScaleStep(column, ReadNumber, MinMax, needsDeviation: false),
+        NormalizationMethod.ZScore => new ScaleStep(column, ReadNumber, ZScore, needsDeviation: true),
+        NormalizationMethod.Robust => new RobustStep(column, ReadNumber),
+        _ => throw new ArgumentException($"Unsupported normalization method: {Options.Method}")
+    };
 
     /// <summary>The number in a cell; with errors ignored, the default value stands for one that holds none.</summary>
-    private double? NumberOf(string? cell) =>
-        NumberText.TryParse(cell, out var number) || (Options.IgnoreErrors && NumberText.TryParse(Options.DefaultValue, out number))
-            ? number
-            : null;
+    private bool ReadNumber(string? cell, out double number) =>
+        NumberText.TryParse(cell, out number) || (Options.IgnoreErrors && NumberText.TryParse(Options.DefaultValue, out number));
 
-    private Func<double, double> ScaleOf(string column, List<double> numbers)
+    private Func<double, double> MinMax(NumberRange numbers)
     {
-        switch (Options.Method)
-        {
-            case NormalizationMethod.MinMax:
-                double min = numbers.Min(), range = numbers.Max() - min;
-                return Math.Abs(range) < 1e-12
-                    ? _ => Options.MinValue
-                    : number => (number - min) / range * (Options.MaxValue - Options.MinValue) + Options.MinValue;
+        var (min, range, low, high) = (numbers.Min, numbers.Max - numbers.Min, Options.MinValue, Options.MaxValue);
+        return number => range < NoSpread ? low : (number - min) / range * (high - low) + low;
+    }
 
-            case NormalizationMethod.ZScore:
-                var mean = numbers.Average();
-                var deviation = Math.Sqrt(numbers.Average(number => Math.Pow(number - mean, 2)));
-                return deviation < 1e-12 ? _ => mean : number => (number - mean) / deviation;
-
-            case NormalizationMethod.Robust:
-                numbers.Sort();
-                var quartile = ColumnStatistics.PercentileOfSorted(numbers, 0.25);
-                var spread = ColumnStatistics.PercentileOfSorted(numbers, 0.75) - quartile;
-                if (spread == 0)
-                {
-                    throw new InvalidOperationException(
-                        $"Cannot apply Robust normalization: column '{column}' has zero IQR (Q1 = Q3 = {NumberText.Format(quartile)})");
-                }
-
-                var median = ColumnStatistics.PercentileOfSorted(numbers, 0.5);
-                return number => (number - median) / spread;
-
-            default:
-                throw new ArgumentException($"Unsupported normalization method: {Options.Method}");
-        }
+    private static Func<double, double> ZScore(NumberRange numbers)
+    {
+        var (mean, deviation) = (numbers.Mean, numbers.Deviation);
+        return number => deviation < NoSpread ? mean : (number - mean) / deviation;
     }
 
     protected override IEnumerable<string> GetRequiredColumns() => Options.TargetColumns;
+
+    /// <summary>Distance from the median in interquartile ranges. The quartiles need the column's numbers, which are kept.</summary>
+    private sealed class RobustStep(string column, ReadNumber read) : ColumnStep(column)
+    {
+        private readonly List<double> _numbers = [];
+
+        public override void Look(int look, string? cell)
+        {
+            if (read(cell, out var number))
+                _numbers.Add(number);
+        }
+
+        public override Func<string?, string?> Begin()
+        {
+            if (_numbers.Count == 0)
+                return cell => cell;
+
+            _numbers.Sort();
+            var quartile = ColumnStatistics.PercentileOfSorted(_numbers, 0.25);
+            var spread = ColumnStatistics.PercentileOfSorted(_numbers, 0.75) - quartile;
+            if (spread == 0)
+            {
+                throw new InvalidOperationException(
+                    $"Cannot apply Robust normalization: column '{Column}' has zero IQR (Q1 = Q3 = {NumberText.Format(quartile)})");
+            }
+
+            var median = ColumnStatistics.PercentileOfSorted(_numbers, 0.5);
+            return cell => read(cell, out var number) ? NumberText.Format((number - median) / spread) : cell;
+        }
+    }
 }

@@ -1,4 +1,4 @@
-﻿namespace FilePrepper.Tasks.DateExtraction;
+namespace FilePrepper.Tasks.DateExtraction;
 
 public class DateExtractionTask : BaseTask<DateExtractionOption>
 {
@@ -8,46 +8,46 @@ public class DateExtractionTask : BaseTask<DateExtractionOption>
 
     protected override IEnumerable<string> GetRequiredColumns() => Options.Extractions.Select(extraction => extraction.SourceColumn);
 
-    protected override Task<List<Dictionary<string, string>>> ProcessRecordsAsync(
-        List<Dictionary<string, string>> records)
+    protected override bool WorksRowByRow => true;
+
+    protected override RowWork PlanRows(IReadOnlyList<string> headers, IEnumerable<Dictionary<string, string>> rows)
     {
-        var processedRecords = new List<Dictionary<string, string>>();
+        var made = Options.Extractions.SelectMany(extraction => extraction.Components.Select(component => GetOutputColumnName(extraction, component)));
+        return new RowWork([.. headers.Union(made, StringComparer.Ordinal)], Extract);
+    }
 
-        foreach (var record in records)
+    private Dictionary<string, string> Extract(Dictionary<string, string> record)
+    {
+        var newRecord = new Dictionary<string, string>(record);
+
+        foreach (var extraction in Options.Extractions)
         {
-            var newRecord = new Dictionary<string, string>(record);
-
-            foreach (var extraction in Options.Extractions)
+            try
             {
-                try
+                ProcessDateExtraction(newRecord, extraction);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning("Failed to parse date value '{Value}' for column {Column}",
+                    record[extraction.SourceColumn], extraction.SourceColumn);
+
+                // 실패한 컴포넌트들에 대해 빈 값 설정
+                foreach (var component in extraction.Components)
                 {
-                    ProcessDateExtraction(newRecord, extraction);
+                    var columnName = GetOutputColumnName(extraction, component);
+                    newRecord[columnName] = string.Empty;
                 }
-                catch (Exception ex)
+
+                if (!Options.IgnoreErrors)
                 {
-                    _logger.LogWarning("Failed to parse date value '{Value}' for column {Column}",
-                        record[extraction.SourceColumn], extraction.SourceColumn);
-
-                    // 실패한 컴포넌트들에 대해 빈 값 설정
-                    foreach (var component in extraction.Components)
-                    {
-                        var columnName = GetOutputColumnName(extraction, component);
-                        newRecord[columnName] = string.Empty;
-                    }
-
-                    if (!Options.IgnoreErrors)
-                    {
-                        throw new ValidationException(
-                            $"Failed to parse date value '{record[extraction.SourceColumn]}' for column {extraction.SourceColumn}: {ex.Message}",
-                            ValidationExceptionErrorCode.General);
-                    }
+                    throw new ValidationException(
+                        $"Failed to parse date value '{record[extraction.SourceColumn]}' for column {extraction.SourceColumn}: {ex.Message}",
+                        ValidationExceptionErrorCode.General);
                 }
             }
-
-            processedRecords.Add(newRecord);
         }
 
-        return Task.FromResult(processedRecords);
+        return newRecord;
     }
 
     private void ProcessDateExtraction(Dictionary<string, string> record, DateColumnExtraction extraction)

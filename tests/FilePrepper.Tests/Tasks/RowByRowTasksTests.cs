@@ -1,16 +1,22 @@
-using FilePrepper.Tasks;
 using FilePrepper.Tasks.AddColumns;
-using FilePrepper.Tasks.Conditional;
 using FilePrepper.Tasks.CSVCleaner;
+using FilePrepper.Tasks.ColumnInteraction;
+using FilePrepper.Tasks.Conditional;
 using FilePrepper.Tasks.DataTypeConvert;
+using FilePrepper.Tasks.DateExtraction;
+using FilePrepper.Tasks.DateTimeOps;
 using FilePrepper.Tasks.Expression;
+using FilePrepper.Tasks.FillMissingValues;
 using FilePrepper.Tasks.FilterRows;
+using FilePrepper.Tasks.NormalizeData;
 using FilePrepper.Tasks.OneHotEncoding;
 using FilePrepper.Tasks.RemoveColumns;
 using FilePrepper.Tasks.RenameColumns;
 using FilePrepper.Tasks.ReorderColumns;
+using FilePrepper.Tasks.ScaleData;
 using FilePrepper.Tasks.StringOps;
 using FilePrepper.Tasks.ValueReplace;
+using FilePrepper.Tasks;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace FilePrepper.Tests.Tasks;
@@ -23,7 +29,8 @@ public sealed class RowByRowTasksTests : IDisposable
 
     public void Dispose() => Directory.Delete(_dir, true);
 
-    public static TheoryData<string> Commands => ["filter", "expression", "conditional", "one-hot", "add", "remove", "rename", "reorder", "replace", "convert", "clean", "upper"];
+    public static TheoryData<string> Commands => ["filter", "expression", "conditional", "one-hot", "add", "remove", "rename", "reorder", "replace", "convert", "clean", "upper",
+        "fill", "fill-back", "interpolate", "scale", "normalize", "date", "datetime", "interact"];
 
     private static Task<bool> Run(string command, string input, string output) => command switch
     {
@@ -93,6 +100,46 @@ public sealed class RowByRowTasksTests : IDisposable
             Column = "k",
             OutputColumn = "K",
         })),
+        "fill" => Fill(input, output, FillMethod.Mean),
+        "fill-back" => Fill(input, output, FillMethod.BackwardFill),
+        "interpolate" => Fill(input, output, FillMethod.LinearInterpolation),
+        "scale" => new ScaleDataTask(NullLogger<ScaleDataTask>.Instance).ExecuteAsync(new TaskContext(new ScaleDataOption
+        {
+            InputPath = input,
+            OutputPath = output,
+            TargetColumns = ["a"],
+            ScaleColumns = [new() { ColumnName = "a", Method = ScaleMethod.MinMax }],
+        })),
+        "normalize" => new NormalizeDataTask(NullLogger<NormalizeDataTask>.Instance).ExecuteAsync(new TaskContext(new NormalizeDataOption
+        {
+            InputPath = input,
+            OutputPath = output,
+            TargetColumns = ["a"],
+            Method = NormalizationMethod.MinMax,
+        })),
+        "date" => new DateExtractionTask(NullLogger<DateExtractionTask>.Instance).ExecuteAsync(new TaskContext(new DateExtractionOption
+        {
+            InputPath = input,
+            OutputPath = output,
+            Extractions = [new() { SourceColumn = "k", Components = [DateComponent.Year], OutputColumnTemplate = "{column}_{component}" }],
+            IgnoreErrors = true,
+        })),
+        "datetime" => new DateTimeTask(NullLogger<DateTimeTask>.Instance).ExecuteAsync(new TaskContext(new DateTimeOption
+        {
+            InputPath = input,
+            OutputPath = output,
+            Column = "a",
+            Mode = DateTimeMode.ParseExcel,
+            OutputFormat = "yyyy-MM-dd",
+        })),
+        "interact" => new ColumnInteractionTask(NullLogger<ColumnInteractionTask>.Instance).ExecuteAsync(new TaskContext(new ColumnInteractionOption
+        {
+            InputPath = input,
+            OutputPath = output,
+            SourceColumns = ["k", "a"],
+            Operation = OperationType.Concat,
+            OutputColumn = "ka",
+        })),
         _ => new OneHotEncodingTask(NullLogger<OneHotEncodingTask>.Instance).ExecuteAsync(new TaskContext(new OneHotEncodingOption
         {
             InputPath = input,
@@ -100,6 +147,14 @@ public sealed class RowByRowTasksTests : IDisposable
             TargetColumns = ["k"],
         })),
     };
+
+    private static Task<bool> Fill(string input, string output, params FillMethod[] methods) =>
+        new FillMissingValuesTask(NullLogger<FillMissingValuesTask>.Instance).ExecuteAsync(new TaskContext(new FillMissingValuesOption
+        {
+            InputPath = input,
+            OutputPath = output,
+            FillMethods = [.. methods.Select(method => new ColumnFillMethod { ColumnName = "a", Method = method })],
+        }));
 
     private static Task<bool> Rename(string input, string output, Dictionary<string, string> names) =>
         new RenameColumnsTask(NullLogger<RenameColumnsTask>.Instance).ExecuteAsync(new TaskContext(new RenameColumnsOption
@@ -122,6 +177,12 @@ public sealed class RowByRowTasksTests : IDisposable
     [InlineData("expression", "a,k,twice", "1,x,2", "2,y,4", "3,x,6")]
     [InlineData("conditional", "a,k,big", "1,x,no", "2,y,yes", "3,x,yes")]
     [InlineData("one-hot", "a,k_x,k_y", "1,1,0", "2,0,1", "3,1,0")]
+    [InlineData("fill", "a,k", "1,x", "2,y", "3,x")]
+    [InlineData("scale", "a,k", "0,x", "0.5,y", "1,x")]
+    [InlineData("normalize", "a,k", "0,x", "0.5,y", "1,x")]
+    [InlineData("date", "a,k,k_Year", "1,x,", "2,y,", "3,x,")]
+    [InlineData("datetime", "a,k", "1899-12-31,x", "1900-01-01,y", "1900-01-02,x")]
+    [InlineData("interact", "a,k,ka", "1,x,x1", "2,y,y2", "3,x,x3")]
     public async Task The_output_may_be_the_input_and_reads_the_same_from_json(string command, params string[] expected)
     {
         var csv = Path.Combine(_dir, "t.csv");
@@ -135,6 +196,29 @@ public sealed class RowByRowTasksTests : IDisposable
 
         Assert.Equal(expected, File.ReadAllLines(csv));
         Assert.Equal(expected, File.ReadAllLines(fromJson));
+    }
+
+    [Theory]
+    [InlineData(new[] { FillMethod.ForwardFill }, "", "1", "1", "4", "x", "9", "9")]
+    [InlineData(new[] { FillMethod.BackwardFill }, "1", "1", "4", "4", "x", "9", "")]
+    [InlineData(new[] { FillMethod.LinearInterpolation }, "", "1", "2.5", "4", "6.5", "9", "")]
+    [InlineData(new[] { FillMethod.Mode }, "1", "1", "1", "4", "x", "9", "1")]
+    [InlineData(new[] { FillMethod.ForwardFill, FillMethod.BackwardFill }, "1", "1", "1", "4", "x", "9", "9")]
+    [InlineData(new[] { FillMethod.BackwardFill, FillMethod.Median }, "1", "1", "4", "4", "4", "9", "4")] // of 1, 1, 4, 4, 9
+    public async Task Fills_of_one_column_follow_each_other_whatever_the_file(FillMethod[] methods, params string[] expected)
+    {
+        string[] cells = ["", "1", "", "4", "x", "9", ""];
+        var csv = Path.Combine(_dir, "t.csv");
+        var json = Path.Combine(_dir, "t.json");
+        var fromJson = Path.Combine(_dir, "j.csv");
+        File.WriteAllLines(csv, cells.Select((cell, i) => $"{i},{cell}").Prepend("k,a"));
+        File.WriteAllText(json, "[" + string.Join(",", cells.Select((cell, i) => $"{{\"k\":\"{i}\",\"a\":\"{cell}\"}}")) + "]");
+
+        Assert.True(await Fill(csv, csv, methods));
+        Assert.True(await Fill(json, fromJson, methods));
+
+        Assert.Equal(expected.Select((cell, i) => $"{i},{cell}").Prepend("k,a"), File.ReadAllLines(csv));
+        Assert.Equal(File.ReadAllLines(csv), File.ReadAllLines(fromJson));
     }
 
     [Fact]
