@@ -1,4 +1,6 @@
-﻿namespace FilePrepper.Tasks.Aggregate;
+﻿using FilePrepper.Tasks.WindowOps;
+
+namespace FilePrepper.Tasks.Aggregate;
 
 public class AggregateTask : BaseTask<AggregateOption>
 {
@@ -58,11 +60,26 @@ public class AggregateTask : BaseTask<AggregateOption>
                     result[Options.GroupByColumns[i]] = keyValues[i];
                 }
 
+                // The order that says which row is the group's first and last — read once, and only when one is asked for.
+                List<Dictionary<string, string>>? ordered = null;
+
                 // 집계 계산
                 foreach (var aggCol in Options.AggregateColumns)
                 {
+                    // The first and the last are cells as they are written, whatever they hold; empty for a group with none.
+                    if (Aggregations.PicksACell(aggCol.Function))
+                    {
+                        ordered ??= string.IsNullOrWhiteSpace(Options.OrderByColumn)
+                            ? group.Value
+                            : Aggregations.InOrderOf(group.Value, Options.OrderByColumn);
+                        var held = ordered.Select(record => record[aggCol.ColumnName]).Where(cell => !string.IsNullOrWhiteSpace(cell)).ToList();
+                        if (held.Count != 0)
+                            result[GetAggregateColumnName(aggCol)] = aggCol.Function == AggregationMethod.First ? held[0] : held[^1];
+                        continue;
+                    }
+
                     // A count is of the cells that hold something — a date or a name counts as much as a number — and is 0 for none.
-                    if (aggCol.Function == AggregateFunction.Count)
+                    if (aggCol.Function == AggregationMethod.Count)
                     {
                         result[GetAggregateColumnName(aggCol)] = NumberText.Format(
                             group.Value.Count(record => !string.IsNullOrWhiteSpace(record[aggCol.ColumnName])));
@@ -87,7 +104,7 @@ public class AggregateTask : BaseTask<AggregateOption>
                     // With no values the other functions have nothing to give and leave the cell empty.
                     if (values.Count != 0)
                     {
-                        var aggregateValue = CalculateAggregate(values, aggCol.Function);
+                        var aggregateValue = Aggregations.Compute(values, aggCol.Function, sample: true);
                         var outputColumnName = GetAggregateColumnName(aggCol);
                         result[outputColumnName] = NumberText.Format(aggregateValue);
                     }
@@ -147,22 +164,9 @@ public class AggregateTask : BaseTask<AggregateOption>
             .Replace("{groupBy}", string.Join("_", Options.GroupByColumns));
     }
 
-    private double CalculateAggregate(List<double> values, AggregateFunction function)
-    {
-        return function switch
-        {
-            AggregateFunction.Sum => values.Sum(),
-            AggregateFunction.Average => MathUtils.CalculateMean(values),
-            AggregateFunction.Count => values.Count,
-            AggregateFunction.Min => values.Min(),
-            AggregateFunction.Max => values.Max(),
-            _ => throw new ArgumentException($"Unsupported function: {function}")
-        };
-    }
-
     protected override IEnumerable<string> GetRequiredColumns()
     {
-        return Options.GroupByColumns.Concat(
-            Options.AggregateColumns.Select(x => x.ColumnName));
+        var columns = Options.GroupByColumns.Concat(Options.AggregateColumns.Select(x => x.ColumnName));
+        return string.IsNullOrWhiteSpace(Options.OrderByColumn) ? columns : columns.Append(Options.OrderByColumn);
     }
 }

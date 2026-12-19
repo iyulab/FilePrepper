@@ -1,5 +1,6 @@
 using FilePrepper.Tasks;
 using FilePrepper.Tasks.Aggregate;
+using FilePrepper.Tasks.WindowOps;
 using Microsoft.Extensions.Logging;
 using Moq;
 
@@ -16,7 +17,7 @@ public class AggregateCellsTests : TaskBaseTest<AggregateTask>
     {
     }
 
-    private string[] Run(string[] groupBy, string[] lines, AggregateFunction function = AggregateFunction.Sum)
+    private string[] Run(string[] groupBy, string[] lines, AggregationMethod function = AggregationMethod.Sum, string? orderBy = null)
     {
         WriteTestFileLines(lines);
         var options = new AggregateOption
@@ -25,6 +26,7 @@ public class AggregateCellsTests : TaskBaseTest<AggregateTask>
             OutputPath = _testOutputPath,
             GroupByColumns = groupBy,
             AggregateColumns = [new AggregateColumn { ColumnName = "v", Function = function, OutputColumnName = "total" }],
+            OrderByColumn = orderBy,
         };
 
         Assert.True(new AggregateTask(_mockLogger.Object).Execute(new TaskContext(options)));
@@ -58,14 +60,64 @@ public class AggregateCellsTests : TaskBaseTest<AggregateTask>
     {
         string[] lines = ["g,v", "a,1", "a,2", "b,", "b,"];
 
-        Assert.Equal(["g,total", "a,2", "b,0"], Run(["g"], lines, AggregateFunction.Count));
-        Assert.Equal(["g,total", "a,3", "b,"], Run(["g"], lines, AggregateFunction.Sum));
+        Assert.Equal(["g,total", "a,2", "b,0"], Run(["g"], lines, AggregationMethod.Count));
+        Assert.Equal(["g,total", "a,3", "b,"], Run(["g"], lines, AggregationMethod.Sum));
     }
 
     [Fact]
     public void A_count_counts_the_cells_that_hold_something_not_only_numbers()
     {
         // As a count of orders by their dates: the dates are no numbers, and each one is an order.
-        Assert.Equal(["g,total", "a,2", "b,1"], Run(["g"], ["g,v", "a,2026-01-02", "a,2026-01-05", "b,x", "b,"], AggregateFunction.Count));
+        Assert.Equal(["g,total", "a,2", "b,1"], Run(["g"], ["g,v", "a,2026-01-02", "a,2026-01-05", "b,x", "b,"], AggregationMethod.Count));
     }
+
+    [Fact]
+    public void The_functions_of_a_window_are_the_functions_of_a_group()
+    {
+        string[] lines = ["g,v", "a,1", "a,2", "a,6", "b,5"];
+
+        Assert.Equal(["g,total", "a,2", "b,5"], Run(["g"], lines, AggregationMethod.Median));
+        Assert.Equal(["g,total", "a,7", "b,0"], Run(["g"], lines, AggregationMethod.Var));   // a sample: (4 + 1 + 9) / 2, and 0 for one value
+        Assert.Equal(["g,total", "a,2.6457513110645907", "b,0"], Run(["g"], lines, AggregationMethod.Std));
+    }
+
+    [Fact]
+    public void The_first_and_the_last_are_cells_as_written_in_the_files_order()
+    {
+        string[] lines = ["g,v", "a,", "a,north", "a,2026-01-05", "a,", "b,", "b,"];
+
+        Assert.Equal(["g,total", "a,north", "b,"], Run(["g"], lines, AggregationMethod.First));
+        Assert.Equal(["g,total", "a,2026-01-05", "b,"], Run(["g"], lines, AggregationMethod.Last));
+    }
+
+    [Fact]
+    public void An_order_column_says_which_row_is_first_and_last()
+    {
+        // By number (10 after 9, which text order would not give), by date, and with an empty order cell last.
+        string[] byNumber = ["g,t,v", "a,10,late", "a,9,early", "a,,unordered"];
+        Assert.Equal(["g,total", "a,early"], Run(["g"], byNumber, AggregationMethod.First, orderBy: "t"));
+        Assert.Equal(["g,total", "a,unordered"], Run(["g"], byNumber, AggregationMethod.Last, orderBy: "t"));
+
+        string[] byDate = ["g,t,v", "a,2026-02-01,second", "a,2026-01-15,first"];
+        Assert.Equal(["g,total", "a,first"], Run(["g"], byDate, AggregationMethod.First, orderBy: "t"));
+        Assert.Equal(["g,total", "a,second"], Run(["g"], byDate, AggregationMethod.Last, orderBy: "t"));
+    }
+
+    [Theory]
+    [InlineData("mean", AggregationMethod.Mean)]
+    [InlineData("Average", AggregationMethod.Mean)]
+    [InlineData("AVG", AggregationMethod.Mean)]
+    [InlineData("median", AggregationMethod.Median)]
+    [InlineData(" Last ", AggregationMethod.Last)]
+    public void A_function_is_named_in_any_case_and_average_is_the_mean(string name, AggregationMethod expected)
+    {
+        Assert.True(Aggregations.TryParse(name, out var method));
+        Assert.Equal(expected, method);
+    }
+
+    [Theory]
+    [InlineData("3")]
+    [InlineData("mode")]
+    [InlineData("")]
+    public void A_name_that_is_no_function_is_refused(string name) => Assert.False(Aggregations.TryParse(name, out _));
 }

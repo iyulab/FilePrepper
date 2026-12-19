@@ -1,18 +1,12 @@
-﻿namespace FilePrepper.Tasks.Aggregate;
+﻿using FilePrepper.Tasks.WindowOps;
 
-public enum AggregateFunction
-{
-    Sum,
-    Average,
-    Count,
-    Min,
-    Max
-}
+namespace FilePrepper.Tasks.Aggregate;
 
 public class AggregateColumn
 {
     public string ColumnName { get; set; } = string.Empty;
-    public AggregateFunction Function { get; set; }
+    /// <summary>The function, from the one table every aggregating operation reads (<see cref="Aggregations"/>).</summary>
+    public AggregationMethod Function { get; set; }
     public string OutputColumnName { get; set; } = string.Empty;
 }
 
@@ -20,6 +14,12 @@ public class AggregateOption : SingleInputOption, IAppendableOption
 {
     public string[] GroupByColumns { get; set; } = Array.Empty<string>();
     public List<AggregateColumn> AggregateColumns { get; set; } = new();
+
+    /// <summary>
+    /// The column whose order says which row of a group is its first and its last (numbers, dates or text —
+    /// <see cref="Aggregations.InOrderOf"/>). Without it they are the first and the last in the file.
+    /// </summary>
+    public string? OrderByColumn { get; set; }
 
     // IAppendableOption implementation
     public bool AppendToSource { get; set; }
