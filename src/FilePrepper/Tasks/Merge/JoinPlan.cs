@@ -7,9 +7,6 @@ namespace FilePrepper.Tasks.Merge;
 /// </summary>
 internal sealed class JoinPlan
 {
-    /// <summary>What joins the values of several key columns: it is not in a data cell, so ("a|b","c") and ("a","b|c") stay apart.</summary>
-    private const char KeySeparator = '\u001F';
-
     private readonly int[] _leftKeys;
     private readonly int[] _rightKeys;
     private readonly int _leftCount;
@@ -91,7 +88,7 @@ internal sealed class JoinPlan
 
     private static string KeyOf(string[] row, int[] positions) => positions.Length == 1
         ? row[positions[0]]
-        : string.Join(KeySeparator, positions.Select(position => row[position]));
+        : RowKey.Of(positions.Select(position => row[position]));
 
     private static int PositionIn(IReadOnlyList<string> headers, ColumnIdentifier column, string side)
     {

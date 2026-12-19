@@ -727,7 +727,7 @@ public class DataPipeline
         foreach (var row in rowsToProcess)
         {
             // Create composite key from selected columns
-            var key = string.Join("|", columnsToCheck.Select(col =>
+            var key = RowKey.Of(columnsToCheck.Select(col =>
                 row.TryGetValue(col, out var val) ? val : string.Empty));
 
             if (seen.Add(key))
