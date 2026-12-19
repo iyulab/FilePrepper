@@ -15,10 +15,7 @@ public class ValueReplaceTask : BaseTask<ValueReplaceOption>
         return new RowWork(headers, record =>
         {
             foreach (var method in Options.ReplaceMethods)
-            {
-                if (record.TryGetValue(method.ColumnName, out var value) && method.Replacements.TryGetValue(value, out var replacement))
-                    record[method.ColumnName] = replacement;
-            }
+                method.ApplyTo(record);
 
             return record;
         });

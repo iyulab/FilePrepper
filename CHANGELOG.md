@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`DataPipeline.ReplaceValues`** replaces whole cells of the named columns by their text, as the `replace` command does: a code that stands
+  for "unknown" becomes an empty cell, several spellings become one. A column the pipeline does not have is refused.
+
 ### Changed
 
 - **Breaking: `aggregate` takes the functions `window` takes, from one table.** `Median`, `Std`, `Var`, `First` and `Last` join `Sum`, `Count`, `Min` and `Max`, and the mean is named `Mean` - `Average` (and `avg`) are still read on the command line. `First` and `Last` give the first and the last cell of a group that holds something, as it is written - a name or a date as much as a number - in the file's order, or in the order of the column `--order-by` names (`AggregateOption.OrderByColumn`: numbers, dates or text; a row with an empty cell is neither, unless its whole group has none). A group's `Std` and `Var` are a sample's (n - 1, and 0 for one value), as in the grouped pipeline; a window's stay the population's. To move: in code, `AggregateFunction` is gone - use `AggregationMethod` (`FilePrepper.Tasks.WindowOps`), `Average` becoming `Mean`; with `--append-to-source`, a column named through `{function}` for an average is now `…Mean…` where it was `…Average…`. The grouped pipeline's `First` and `Last` give the cell as written too (a number was reformatted, and a cell that is not a number was passed over).

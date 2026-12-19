@@ -1,5 +1,6 @@
 using CsvHelper;
 using FilePrepper.Tasks.NormalizeData;
+using FilePrepper.Tasks.ValueReplace;
 using FilePrepper.Utils;
 using FilePrepper.Tasks.WindowOps;
 using System.Globalization;
@@ -836,6 +837,34 @@ public class DataPipeline
                     }
             }
         }
+
+        return this;
+    }
+
+    /// <summary>
+    /// Replace whole cells by their text: a code that stands for "unknown" by an empty cell, several spellings by one. The CLI's
+    /// <c>replace</c> does the same.
+    /// </summary>
+    /// <param name="columns">Columns to look in.</param>
+    /// <param name="replacements">What a cell holds, as it is written (<c>99</c> and <c>99.0</c> are two texts, and case counts), and what it
+    /// becomes; an empty text makes the cell missing. Each cell is replaced at most once.</param>
+    /// <returns>DataPipeline for chaining</returns>
+    /// <exception cref="ArgumentException">A column is not one of the pipeline's, or there is nothing to replace.</exception>
+    public DataPipeline ReplaceValues(string[] columns, IReadOnlyDictionary<string, string> replacements)
+    {
+        ArgumentNullException.ThrowIfNull(columns);
+        ArgumentNullException.ThrowIfNull(replacements);
+        if (replacements.Count == 0)
+            throw new ArgumentException("No value to replace was given.", nameof(replacements));
+        var unknown = columns.Where(c => !_columnNames.Contains(c)).ToList();
+        if (unknown.Count > 0)
+            throw new ArgumentException($"Not a column: {string.Join(", ", unknown)} (columns: {string.Join(", ", _columnNames)}).", nameof(columns));
+
+        var byColumn = columns.Distinct(StringComparer.Ordinal)
+            .Select(c => new ColumnReplaceMethod { ColumnName = c, Replacements = new(replacements, StringComparer.Ordinal) }).ToList();
+        foreach (var row in _rows)
+            foreach (var column in byColumn)
+                column.ApplyTo(row);
 
         return this;
     }

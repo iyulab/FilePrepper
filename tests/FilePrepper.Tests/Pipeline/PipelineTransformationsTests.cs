@@ -55,6 +55,32 @@ public class PipelineTransformationsTests
         result.Rows[1]["Value"].Should().Be("20"); // (10 + 30) / 2
     }
 
+    [Fact]
+    public void ReplaceValues_WritesTheReplacementWhereTheWholeCellIsTheText_InTheNamedColumnsOnly()
+    {
+        var result = DataPipeline.FromData(new[]
+            {
+                new Dictionary<string, string> { ["Grade"] = "99", ["Other"] = "99" },
+                new Dictionary<string, string> { ["Grade"] = "99.0", ["Other"] = "1" },
+                new Dictionary<string, string> { ["Grade"] = "199", ["Other"] = "2" },
+                new Dictionary<string, string> { ["Grade"] = "N/A", ["Other"] = "N/A" },
+            })
+            .ReplaceValues(["Grade"], new Dictionary<string, string> { ["99"] = "", ["N/A"] = "99" });
+
+        result.GetColumn("Grade").Should().Equal("", "99.0", "199", "99");   // a replaced cell is not looked at again
+        result.GetColumn("Other").Should().Equal("99", "1", "2", "N/A");
+    }
+
+    [Fact]
+    public void ReplaceValues_RefusesAColumnThatIsNotThere_AndNothingToReplace()
+    {
+        var pipeline = Column("99");
+
+        pipeline.Invoking(p => p.ReplaceValues(["W"], new Dictionary<string, string> { ["99"] = "" }))
+            .Should().Throw<ArgumentException>().WithMessage("Not a column: W (columns: V)*");
+        pipeline.Invoking(p => p.ReplaceValues(["V"], new Dictionary<string, string>())).Should().Throw<ArgumentException>();
+    }
+
     private static DataPipeline Column(params string[] values) =>
         DataPipeline.FromData(values.Select(v => new Dictionary<string, string> { ["V"] = v }));
 
