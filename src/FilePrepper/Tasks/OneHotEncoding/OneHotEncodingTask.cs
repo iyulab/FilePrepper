@@ -11,79 +11,54 @@ public class OneHotEncodingTask : BaseTask<OneHotEncodingOption>
 
     protected override bool ColumnsDependOnTheRows => true;
 
-    protected override Task<List<Dictionary<string, string>>> ProcessRecordsAsync(
-        List<Dictionary<string, string>> records)
+    protected override bool WorksRowByRow => true;
+
+    protected override RowWork PlanRows(IReadOnlyList<string> headers, IEnumerable<Dictionary<string, string>> rows)
     {
-        if (records.Count == 0)
-            return Task.FromResult(records);
-
-        // 1) Collect all distinct categories for each target column
-        var categoryMap = new Dictionary<string, List<string>>();
-        foreach (var col in Options.TargetColumns)
-        {
-            categoryMap[col] = new List<string>();
-        }
-
-        foreach (var rec in records)
-        {
-            foreach (var col in Options.TargetColumns)
-            {
-                if (rec.TryGetValue(col, out string? value))
-                {
-                    if (!categoryMap[col].Contains(value))
-                    {
-                        categoryMap[col].Add(value);
-                    }
-                }
-            }
-        }
-
-        // Optionally, sort categories for consistent output
-        foreach (var col in categoryMap.Keys)
-        {
-            categoryMap[col].Sort(StringComparer.Ordinal); // the same column order on every machine
-        }
-
-        // 2) Create new columns and fill values
-        // We'll do it in-place: add new columns for each category
-        // then optionally remove original columns afterwards.
-        foreach (var rec in records)
-        {
-            foreach (var col in Options.TargetColumns)
-            {
-                if (!rec.ContainsKey(col))
-                    continue; // If missing, skip
-
-                var originalValue = rec[col];
-                var allCategories = categoryMap[col];
-
-                // If DropFirst=true, skip the first category in the loop below
-                int startIndex = Options.DropFirst ? 1 : 0;
-
-                for (int i = startIndex; i < allCategories.Count; i++)
-                {
-                    var cat = allCategories[i];
-                    // e.g. "Color=Red" => new column "Color_Red"
-                    string newColName = $"{col}_{cat}";
-                    // 1 if matches, else 0
-                    rec[newColName] = (originalValue == cat) ? "1" : "0";
-                }
-            }
-        }
-
-        // 3) Remove original columns if desired
+        var categories = CategoriesOf(rows);
+        var output = headers.ToList();
+        output.AddRange(categories.SelectMany(column => column.Value.Select(category => category.Column)).Except(output).ToList());
         if (!Options.KeepOriginalColumns)
+            output.RemoveAll(categories.ContainsKey);
+
+        return new RowWork(output, record =>
         {
-            foreach (var rec in records)
+            foreach (var (column, made) in categories)
             {
-                foreach (var col in Options.TargetColumns)
-                {
-                    rec.Remove(col);
-                }
+                if (!record.TryGetValue(column, out var value))
+                    continue;
+                foreach (var (category, newColumn) in made)
+                    record[newColumn] = value == category ? "1" : "0";
+            }
+
+            if (!Options.KeepOriginalColumns)
+            {
+                foreach (var column in categories.Keys)
+                    record.Remove(column);
+            }
+
+            return record;
+        });
+    }
+
+    /// <summary>The categories of each target column that get a column of their own ("Color" = "Red" gives "Color_Red").</summary>
+    private Dictionary<string, List<(string Category, string Column)>> CategoriesOf(IEnumerable<Dictionary<string, string>> rows)
+    {
+        var seen = Options.TargetColumns.Distinct().ToDictionary(column => column, _ => new HashSet<string>(StringComparer.Ordinal));
+        foreach (var row in rows)
+        {
+            foreach (var (column, values) in seen)
+            {
+                if (row.TryGetValue(column, out var value))
+                    values.Add(value);
             }
         }
 
-        return Task.FromResult(records);
+        return seen.ToDictionary(column => column.Key, column => column.Value
+            .Order(StringComparer.Ordinal) // the same column order on every machine
+            .Skip(Options.DropFirst ? 1 : 0)
+            .Select(category => (category, $"{column.Key}_{category}"))
+            .ToList());
     }
 
     protected override IEnumerable<string> GetRequiredColumns()

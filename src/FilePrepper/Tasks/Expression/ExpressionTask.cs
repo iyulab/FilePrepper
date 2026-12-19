@@ -15,19 +15,12 @@ public class ExpressionTask : BaseTask<ExpressionOption>
     }
 
     /// <inheritdoc />
-    protected override Task<List<Dictionary<string, string>>> ProcessRecordsAsync(
-        List<Dictionary<string, string>> records)
+    protected override bool WorksRowByRow => true;
+
+    /// <inheritdoc />
+    protected override RowWork PlanRows(IReadOnlyList<string> headers, IEnumerable<Dictionary<string, string>> rows)
     {
-        _logger.LogInformation("Processing {Count} records with {ExprCount} expression(s)",
-            records.Count, Options.Expressions.Count);
-
-        if (records.Count == 0)
-        {
-            _logger.LogWarning("No records to process");
-            return Task.FromResult(records);
-        }
-
-        var columnSet = new HashSet<string>(_originalHeaders);
+        var columnSet = new HashSet<string>(headers);
         var columnsToRemove = new HashSet<string>();
 
         // Every name in an expression must be a column; a mistyped one is named here, not found per record.
@@ -49,49 +42,44 @@ public class ExpressionTask : BaseTask<ExpressionOption>
             _logger.LogInformation("  Expression: {Expression}", expr.ToString());
         }
 
-        var columnOrder = ColumnOrder(columnsToRemove);
-
-        var emptyResults = 0;
-        var processedRecords = records.Select(record =>
-        {
-            var evaluator = new ExpressionEvaluator(record, columnSet);
-            var results = new Dictionary<string, string>();
-            foreach (var expr in Options.Expressions)
+        var columnOrder = ColumnOrder(headers, columnsToRemove);
+        long emptyResults = 0;
+        return new RowWork(
+            columnOrder,
+            record =>
             {
-                var result = evaluator.Evaluate(expr.Expression);
-                if (result.Length == 0)
+                var evaluator = new ExpressionEvaluator(record, columnSet);
+                var results = new Dictionary<string, string>();
+                foreach (var expr in Options.Expressions)
                 {
-                    emptyResults++;
+                    var result = evaluator.Evaluate(expr.Expression);
+                    if (result.Length == 0)
+                    {
+                        emptyResults++;
+                    }
+
+                    results[expr.OutputColumnName] = result;
                 }
 
-                results[expr.OutputColumnName] = result;
-            }
-
-            var newRecord = new Dictionary<string, string>();
-            foreach (var column in columnOrder)
+                return columnOrder.ToDictionary(column => column, column =>
+                    results.TryGetValue(column, out var computed) ? computed : record.GetValueOrDefault(column, string.Empty));
+            },
+            () =>
             {
-                newRecord[column] = results.TryGetValue(column, out var computed) ? computed : record[column];
-            }
+                if (emptyResults > 0)
+                {
+                    _logger.LogWarning("{Count} result cell(s) are empty: a column the expression reads was empty or not a number", emptyResults);
+                }
 
-            return newRecord;
-        }).ToList();
-
-        if (emptyResults > 0)
-        {
-            _logger.LogWarning("{Count} result cell(s) are empty: a column the expression reads was empty or not a number", emptyResults);
-        }
-
-        _logger.LogInformation("Expression evaluation completed successfully");
-        _logger.LogInformation("Created {Count} new columns", Options.Expressions.Count);
-
-        return Task.FromResult(processedRecords);
+                _logger.LogInformation("Created {Count} new columns", Options.Expressions.Count);
+            });
     }
 
     // The source columns (less the removed ones), with each computed column put at its InsertPosition in turn: 0 first, n
     // after n columns, -1 (or a position past the end) last. A computed column named like a source column replaces it.
-    private List<string> ColumnOrder(HashSet<string> columnsToRemove)
+    private List<string> ColumnOrder(IReadOnlyList<string> headers, HashSet<string> columnsToRemove)
     {
-        var order = _originalHeaders.Where(c => !columnsToRemove.Contains(c)).ToList();
+        var order = headers.Where(c => !columnsToRemove.Contains(c)).ToList();
         foreach (var expr in Options.Expressions)
         {
             order.Remove(expr.OutputColumnName);

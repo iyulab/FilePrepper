@@ -144,7 +144,55 @@ public abstract class BaseTask<TOption> : ITask
     /// For a task that can write its output while it reads, so that the table it makes is never held: does the whole of its work
     /// and returns true. The default does nothing and returns false, and the task is run on its records.
     /// </summary>
-    protected virtual Task<bool> TryWriteRowsAsReadAsync(TaskContext context) => Task.FromResult(false);
+    protected virtual async Task<bool> TryWriteRowsAsReadAsync(TaskContext context)
+    {
+        if (!WorksRowByRow || DataFileFormats.FromPath(context.InputPath) != DataFileFormat.Csv)
+            return false;
+
+        _logger.LogInformation("Reading input file: {InputPath}", context.InputPath);
+        var (headers, rows) = await OpenTableAsync(context.InputPath);
+        _originalHeaders = [.. headers];
+        _inputColumnCount = headers.Count;
+        if (ColumnsDependOnTheRows && !rows.Any())
+            throw ColumnsWithoutRows();
+
+        var records = rows.Select(cells => Record(headers, cells));
+        var work = PlanRows(headers, records);
+        if (work.Headers.Count == 0)
+            throw NoColumnsLeft(rows.Count());
+
+        await WriteRowsAsync(context.OutputPath!, work.Headers, records.Select(work.Make).OfType<Dictionary<string, string>>()
+            .Select(record => work.Headers.Select(header => record.GetValueOrDefault(header, string.Empty)).ToArray()));
+        work.Done?.Invoke();
+        return true;
+    }
+
+    /// <summary>
+    /// True for a task that makes at most one output row from each input row, looking at no other row while it does: it is written
+    /// as <see cref="PlanRows"/>, and a delimited file then passes through it a row at a time instead of being held.
+    /// </summary>
+    protected virtual bool WorksRowByRow => false;
+
+    /// <summary>What a task does with the rows of a table, for one that <see cref="WorksRowByRow"/>.</summary>
+    /// <param name="headers">The columns of the input.</param>
+    /// <param name="rows">The input, for a task that must look through it before it can begin (the categories of a column); each
+    /// enumeration may read the file again.</param>
+    protected virtual RowWork PlanRows(IReadOnlyList<string> headers, IEnumerable<Dictionary<string, string>> rows) =>
+        throw new NotSupportedException($"The {Name} task does not work row by row.");
+
+    /// <param name="Headers">The columns of the output.</param>
+    /// <param name="Make">The output row of an input row, which it may change and return; null leaves the row out.</param>
+    /// <param name="Done">Called after the last row, to say what was done.</param>
+    protected sealed record RowWork(
+        IReadOnlyList<string> Headers, Func<Dictionary<string, string>, Dictionary<string, string>?> Make, Action? Done = null);
+
+    private static Dictionary<string, string> Record(IReadOnlyList<string> headers, string[] cells)
+    {
+        var record = new Dictionary<string, string>(headers.Count);
+        for (var i = 0; i < cells.Length; i++)
+            record[headers[i]] = cells[i];
+        return record;
+    }
 
     /// <summary>
     /// The column names of a file and its rows as cells in their order. A delimited file is read as the rows are asked for, anew at
@@ -304,8 +352,7 @@ public abstract class BaseTask<TOption> : ITask
     {
         if (ColumnsDependOnTheRows)
         {
-            throw new InvalidDataException(
-                $"The {Name} task decides its columns from the values in the rows, and the input has no rows.");
+            throw ColumnsWithoutRows();
         }
 
         var headersRead = _originalHeaders.ToList();
@@ -350,11 +397,21 @@ public abstract class BaseTask<TOption> : ITask
         return [];
     }
 
+    private InvalidDataException ColumnsWithoutRows() =>
+        new($"The {Name} task decides its columns from the values in the rows, and the input has no rows.");
+
     private static Dictionary<string, string> ProbeRow(IEnumerable<string> headers, string fill) =>
         headers.Distinct(StringComparer.Ordinal).ToDictionary(header => header, _ => fill, StringComparer.Ordinal);
 
-    protected abstract Task<List<Dictionary<string, string>>> ProcessRecordsAsync(
-        List<Dictionary<string, string>> records);
+    /// <summary>The output records of a table that is held whole. A task that <see cref="WorksRowByRow"/> has it from its plan.</summary>
+    protected virtual Task<List<Dictionary<string, string>>> ProcessRecordsAsync(
+        List<Dictionary<string, string>> records)
+    {
+        var work = PlanRows(_originalHeaders, records);
+        var made = records.Select(work.Make).OfType<Dictionary<string, string>>().ToList();
+        work.Done?.Invoke();
+        return Task.FromResult(made);
+    }
 
     protected virtual Task<List<Dictionary<string, string>>> PreProcessRecordsAsync(
         List<Dictionary<string, string>> records)
@@ -401,7 +458,7 @@ public abstract class BaseTask<TOption> : ITask
 
     private IReadOnlyList<string> ColumnsOf(string path)
     {
-        if (ReadsRowsOnce(path))
+        if (ReadsRowsOnce(path) || (WorksRowByRow && DataFileFormats.FromPath(path) == DataFileFormat.Csv))
         {
             using var rows = OpenRows(path);
             return rows.Headers;
@@ -541,10 +598,12 @@ public abstract class BaseTask<TOption> : ITask
         var columnsLeft = records.Count > 0 || _headersWithoutRows is not null ? headers.Count() : _originalHeaders.Count;
         if (columnsLeft == 0)
         {
-            throw new InvalidOperationException(
-                $"The {Name} task left no columns, so there is nothing to write ({_inputColumnCount} column(s) and {records.Count} row(s) were read).");
+            throw NoColumnsLeft(records.Count);
         }
     }
+
+    private InvalidOperationException NoColumnsLeft(int rowsRead) =>
+        new($"The {Name} task left no columns, so there is nothing to write ({_inputColumnCount} column(s) and {rowsRead} row(s) were read).");
 
     /// <summary>
     /// Every column any row has, in the order they first appear. The header used to be the first row's keys alone, so a column

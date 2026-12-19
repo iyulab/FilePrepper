@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`filter-rows`, `expression`, `conditional` and `one-hot-encoding` pass a delimited file through a row at a time.** They look at one
+  row to make one row and held the whole table: 2,000,000 rows of 8 columns (78 MB) took 1.8 to 3.1 GB. The output replaces an
+  existing file only when it is complete. A cell that a short row does not have reads as an empty one, as in the other commands, and a
+  column name in a condition or an expression that the file does not have is an error also when the file has no rows.
 - **A horizontal `merge` by key reads its first file row by row and writes each joined row at once.** It held every file and the
   result, some 100 bytes a cell: 300,000 rows of 120 columns with 80 more joined on passed 9 GB. The other files are still held, to be
   looked up by key, so the large table goes first. The output replaces an existing file only when it is complete.
