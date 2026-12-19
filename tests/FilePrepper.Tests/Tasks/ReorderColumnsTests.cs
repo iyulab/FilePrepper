@@ -81,7 +81,8 @@ public class ReorderColumnsTests : TaskBaseTest<ReorderColumnsTask>
         {
             InputPath = _testInputPath,
             OutputPath = _testOutputPath,
-            Order = new List<string> { "NotHere", "Y" }
+            Order = new List<string> { "NotHere", "Y" },
+            IgnoreMissingColumns = true
         };
 
         var task = new ReorderColumnsTask(_mockLogger.Object);

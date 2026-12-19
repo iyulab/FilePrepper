@@ -6,6 +6,9 @@ public class RenameColumnsTask : BaseTask<RenameColumnsOption>
     {
     }
 
+    /// <summary>The named columns must exist unless <c>IgnoreMissingColumns</c> is set.</summary>
+    protected override IEnumerable<string> GetRequiredColumns() => Options.IgnoreMissingColumns ? [] : Options.RenameMap.Keys;
+
     protected override Task<List<Dictionary<string, string>>> ProcessRecordsAsync(
         List<Dictionary<string, string>> records)
     {

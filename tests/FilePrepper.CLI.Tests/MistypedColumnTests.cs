@@ -9,14 +9,14 @@ namespace FilePrepper.CLI.Tests;
 /// <summary>
 /// A column name that is not in the file is an error, from the command line, for every command that acts on a column. Thirteen
 /// commands used to succeed on a mistyped column having done nothing to it: <c>BaseTask.GetRequiredColumns</c> was overridden by
-/// nine tasks and called by none. The three commands that apply a list of names that may differ from file to file
-/// (<c>remove-columns</c>, <c>rename-columns</c>, <c>reorder-columns</c>) skip a name that is not there and warn.
+/// nine tasks and called by none. The three commands that apply a list of names (<c>remove-columns</c>, <c>rename-columns</c>,
+/// <c>reorder-columns</c>) refuse one too; with <c>--ignore-missing</c> (one list serving files that differ) they skip it and warn.
 /// </summary>
 public class MistypedColumnTests : CommandTestBase
 {
     private static readonly string[] ColumnNamesOfTheSmokeFile = ["Price", "Quantity", "Name", "Category", "Const", "OrderDate", "Tags", "Sizes", "Id", "Amount"];
 
-    /// <summary>Commands that skip a name that is not a column and say so, by design (one list serves files that differ).</summary>
+    /// <summary>Commands that skip a name that is not a column, with a warning, when given <c>--ignore-missing</c>.</summary>
     private static readonly string[] Tolerant = ["remove-columns", "rename-columns", "reorder-columns"];
 
     /// <summary>Commands whose invocation names no existing column (they add one, or work on the whole file).</summary>
@@ -35,7 +35,7 @@ public class MistypedColumnTests : CommandTestBase
 
     [Theory]
     [MemberData(nameof(CommandNames))]
-    public async Task A_column_that_is_not_in_the_file_is_refused_or_skipped_with_a_warning(string name)
+    public async Task A_column_that_is_not_in_the_file_is_refused_unless_skipping_is_asked_for(string name)
     {
         var arguments = EveryCommandRunsTests.Cases[name];
         var mistyped = Mistype(arguments);
@@ -53,15 +53,14 @@ public class MistypedColumnTests : CommandTestBase
 
         var exit = await RunCommandAsync(command, ["--input", .. inputs, "--output", output, .. mistyped]);
 
+        exit.Should().NotBe(0);
+        FileExists(output).Should().BeFalse();
+
         if (Tolerant.Contains(name))
         {
-            exit.Should().Be(0);
+            var skipping = await RunCommandAsync(command, ["--input", .. inputs, "--output", output, .. mistyped, "--ignore-missing"]);
+            skipping.Should().Be(0);
             FileExists(output).Should().BeTrue();
-        }
-        else
-        {
-            exit.Should().NotBe(0);
-            FileExists(output).Should().BeFalse();
         }
     }
 
@@ -77,6 +76,7 @@ public class MistypedColumnTests : CommandTestBase
             OutputPath = output,
             HasHeader = true,
             RemoveColumns = ["a_delta", "Nope", "b_delta", "*_delta", "a_delta"],
+            IgnoreMissingColumns = true,
         };
 
         (await task.ExecuteAsync(new FilePrepper.Tasks.TaskContext(options))).Should().BeTrue();
@@ -88,17 +88,15 @@ public class MistypedColumnTests : CommandTestBase
     }
 
     [Theory]
-    [InlineData("rename-columns", "-m", "a:A", "-m", "Nope:N", "Columns renamed: 1 of 3; 1 name is not a column of the input")]
-    [InlineData("reorder-columns", "--order", "c,Nope,a", null, null, "Columns placed first: 2 of 3; 1 name is not a column of the input")]
+    [InlineData("rename-columns", "-m", "a:A", "-m", "Nope:N --ignore-missing", "Columns renamed: 1 of 3; 1 name is not a column of the input")]
+    [InlineData("reorder-columns", "--order", "c,Nope,a", "--ignore-missing", null, "Columns placed first: 2 of 3; 1 name is not a column of the input")]
     [InlineData("remove-columns", "-c", "b", null, null, "Columns removed: 1 of 3, 2 left")]
     public async Task Each_tolerant_command_says_how_many_columns_its_names_reached(
         string command, string option, string value, string? option2, string? value2, string expected)
     {
         var input = CreateTestCsv("three.csv", ["a", "b", "c"], [["1", "2", "3"]]);
         var output = GetTempPath("out.csv");
-        string[] args = option2 is null
-            ? [command, "-i", input, "-o", output, option, value]
-            : [command, "-i", input, "-o", output, option, value, option2, value2!];
+        string[] args = [command, "-i", input, "-o", output, option, value, .. new[] { option2, value2 }.OfType<string>().SelectMany(a => a.Split(' '))];
 
         var said = new StringWriter();
         var previous = AnsiConsole.Console;

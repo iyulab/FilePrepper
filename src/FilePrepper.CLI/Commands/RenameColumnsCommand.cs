@@ -11,6 +11,7 @@ public class RenameColumnsCommand : BaseCommand
     private readonly Option<string> _inputOption;
     private readonly Option<string> _outputOption;
     private readonly Option<string[]> _mappingsOption;
+    private readonly Option<bool> _ignoreMissingOption = new Option<bool>("--ignore-missing") { Description = "Skip a name that is not a column of the input, with a warning, instead of failing" };
 
     public RenameColumnsCommand(ILoggerFactory loggerFactory)
         : base("rename-columns", "Rename columns in the input file", loggerFactory)
@@ -22,6 +23,7 @@ public class RenameColumnsCommand : BaseCommand
         Add(_inputOption);
         Add(_outputOption);
         Add(_mappingsOption);
+        Add(_ignoreMissingOption);
 
         this.SetAction(async (parseResult) =>
         {
@@ -32,6 +34,7 @@ public class RenameColumnsCommand : BaseCommand
                 parseResult.GetValue(_inputOption)!,
                 parseResult.GetValue(_outputOption)!,
                 parseResult.GetValue(_mappingsOption)!,
+                parseResult.GetValue(_ignoreMissingOption),
                 parseResult.GetValue(CommonOptions.HasHeader),
                 parseResult.GetValue(CommonOptions.IgnoreErrors),
                 parseResult.GetValue(CommonOptions.Verbose),
@@ -40,7 +43,7 @@ public class RenameColumnsCommand : BaseCommand
         });
     }
 
-    private async Task<int> ExecuteAsync(string inputPath, string outputPath, string[] mappingStrings,
+    private async Task<int> ExecuteAsync(string inputPath, string outputPath, string[] mappingStrings, bool ignoreMissing,
         bool hasHeader, bool ignoreErrors, bool verbose, string encoding, int skipRows)
     {
         try
@@ -77,6 +80,7 @@ public class RenameColumnsCommand : BaseCommand
             var options = new RenameColumnsOption
             {
                 InputPath = inputPath,
+                IgnoreMissingColumns = ignoreMissing,
                 OutputPath = outputPath,
                 RenameMap = renameMap,
                 HasHeader = hasHeader,
