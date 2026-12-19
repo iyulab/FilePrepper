@@ -18,7 +18,7 @@ public class AggregateOption : SingleInputOption, IAppendableOption
     /// <summary>
     /// The column whose order says which row of a group is its first and its last : as numbers when every
     /// cell of it that holds something is a number, as dates when every one is a date, otherwise as text; rows that tie stay in the
-    /// order they came and rows whose cell is empty come last. Without it they are the first and the last in the file.
+    /// order they came and a row whose cell is empty is neither while the group has one with a cell. Without it they are the first and the last in the file.
     /// </summary>
     public string? OrderByColumn { get; set; }
 

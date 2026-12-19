@@ -7,22 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Added
-
-- **`DataPipeline.ReplaceValues`** replaces whole cells of the named columns, as the `replace` command does: a code that stands for "unknown"
-  becomes an empty cell, several spellings become one. A column the pipeline does not have is refused.
-
 ### Changed
 
 - **Breaking: `replace` finds a number however it is spelled.** A value to replace that is a number (`99`) also replaces `99.0` and `9.9e1`,
   which were left as they were: a column of whole numbers with gaps is often written with decimals by the program that saved it, so a code
   replaced in one file stayed in the next. A spelling listed itself comes first, a number written with a leading zero (`007`) is still
   compared as text, and so is everything that is not a number. To keep one spelling apart, list it with itself as the replacement.
-- **Breaking: `aggregate` takes the functions `window` takes, from one table.** `Median`, `Std`, `Var`, `First` and `Last` join `Sum`, `Count`, `Min` and `Max`, and the mean is named `Mean` - `Average` (and `avg`) are still read on the command line. `First` and `Last` give the first and the last cell of a group that holds something, as it is written - a name or a date as much as a number - in the file's order, or in the order of the column `--order-by` names (`AggregateOption.OrderByColumn`: numbers, dates or text, rows with an empty cell last). A group's `Std` and `Var` are a sample's (n - 1, and 0 for one value), as in the grouped pipeline; a window's stay the population's. To move: in code, `AggregateFunction` is gone - use `AggregationMethod` (`FilePrepper.Tasks.WindowOps`), `Average` becoming `Mean`; with `--append-to-source`, a column named through `{function}` for an average is now `…Mean…` where it was `…Average…`. The grouped pipeline's `First` and `Last` give the cell as written too (a number was reformatted, and a cell that is not a number was passed over).
-- `window --method` reads a function's name the same way (`average` is `mean`), and its message for an unknown name lists the functions.
 
-- **Breaking: `remove-columns`, `rename-columns` and `reorder-columns` refuse a name that is not a column of the input**, as every other command that acts on a column does: the run fails before anything is written and the message lists the input's columns (`Column 'Pricee' not found in the input file (columns: Id, Price, ...)`). They used to skip such a name with a warning and exit 0, so a mistyped name — or a pattern such as `*_delta`, which is not expanded — left its column in the output, and under `--quiet` nothing at all said so. To keep skipping (one list of names serving files whose columns differ), pass `--ignore-missing`, or set `IgnoreMissingColumns` on the task's options.
-- `remove-columns`, `rename-columns` and `reorder-columns` say how many columns their names reached, of how many, and how many of the given names are not columns of the input (`Columns removed: 2 of 5, 3 left; 1 name is not a column of the input: out.csv`, `Columns renamed: 1 of 5`, `Columns placed first: 2 of 5`). The line was the same whether every named column was acted on or none was; a name that is not a column is still skipped with a warning, by design. A task records what it did with the names in `NamedColumns`.
+## [0.17.0] - 2026-12-19
+
+### Added
+
+- **`DataPipeline.ReplaceValues`** replaces whole cells of the named columns by their text, as the `replace` command does: a code that stands
+  for "unknown" becomes an empty cell, several spellings become one. A column the pipeline does not have is refused.
+
+### Changed
+
+- **Breaking: `aggregate` takes the functions `window` takes, from one table.** `Median`, `Std`, `Var`, `First` and `Last` join `Sum`, `Count`, `Min` and `Max`, and the mean is named `Mean` - `Average` (and `avg`) are still read on the command line. `First` and `Last` give the first and the last cell of a group that holds something, as it is written - a name or a date as much as a number - in the file's order, or in the order of the column `--order-by` names (`AggregateOption.OrderByColumn`: numbers, dates or text; a row with an empty cell is neither, unless its whole group has none). A group's `Std` and `Var` are a sample's (n - 1, and 0 for one value), as in the grouped pipeline; a window's stay the population's. To move: in code, `AggregateFunction` is gone - use `AggregationMethod` (`FilePrepper.Tasks.WindowOps`), `Average` becoming `Mean`; with `--append-to-source`, a column named through `{function}` for an average is now `…Mean…` where it was `…Average…`. The grouped pipeline's `First` and `Last` give the cell as written too (a number was reformatted, and a cell that is not a number was passed over).
+- `window --method` reads a function's name the same way (`average` is `mean`), and its message for an unknown name lists the functions.
 
 ### Fixed
 
@@ -40,12 +42,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A horizontal `merge` by key reads its first file row by row and writes each joined row at once.** It held every file and the
   result, some 100 bytes a cell: 300,000 rows of 120 columns with 80 more joined on passed 9 GB. The other files are still held, to be
   looked up by key, so the large table goes first. The output replaces an existing file only when it is complete.
-- **A horizontal `merge` by key keeps both columns when the files share a column name.** With `-k` the right file's values were
-  written over the left file's, and a left row with no match lost its value to an empty cell, with exit code 0; with `-m` every row
-  opened another column (`amount_2`, `amount_3`, …). The right file's column is now named `amount_2`, as in a merge without keys.
-- `merge` by several key columns no longer joins rows whose values only look alike when put together (`a|b`,`c` and `a`,`b|c`).
-- `merge -j Left` (or `Full`) with a right file that has a header and no rows gives that file's columns, empty, instead of leaving them out.
-- `merge -m left:right -j Right` (or `Full`) keeps the key of a right row with no match; the cell came out empty unless an output name was given.
 - **`aggregate` reads its rows once and keeps running values per group, so its memory follows the number of groups and not the
   size of the file.** It held every cell of every column, about 1 KB a row: 3 million rows of 8 columns (148 MB of CSV) took 3.2 GB,
   and a table of ten million did not fit. A median keeps the numbers of its
@@ -54,6 +50,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with its group's values, and Excel, Parquet and JSON are read whole as before.
 - `aggregate` counts a cell that is not a number once in its warning. A column read by two functions had each such cell counted twice.
 - Reading a delimited file no longer builds a debug line for every row when debug logging is off.
+
+## [0.16.0] - 2026-12-19
+
+### Changed
+
+- **Breaking: `remove-columns`, `rename-columns` and `reorder-columns` refuse a name that is not a column of the input**, as every other command that acts on a column does: the run fails before anything is written and the message lists the input's columns (`Column 'Pricee' not found in the input file (columns: Id, Price, ...)`). They used to skip such a name with a warning and exit 0, so a mistyped name — or a pattern such as `*_delta`, which is not expanded — left its column in the output, and under `--quiet` nothing at all said so. To keep skipping (one list of names serving files whose columns differ), pass `--ignore-missing`, or set `IgnoreMissingColumns` on the task's options.
+- `remove-columns`, `rename-columns` and `reorder-columns` say how many columns their names reached, of how many, and how many of the given names are not columns of the input (`Columns removed: 2 of 5, 3 left; 1 name is not a column of the input: out.csv`, `Columns renamed: 1 of 5`, `Columns placed first: 2 of 5`). The line was the same whether every named column was acted on or none was; a name that is not a column is still skipped with a warning, by design. A task records what it did with the names in `NamedColumns`.
+
+### Fixed
+
+- **A horizontal `merge` by key keeps both columns when the files share a column name.** With `-k` the right file's values were
+  written over the left file's, and a left row with no match lost its value to an empty cell, with exit code 0; with `-m` every row
+  opened another column (`amount_2`, `amount_3`, …). The right file's column is now named `amount_2`, as in a merge without keys.
+- `merge` by several key columns no longer joins rows whose values only look alike when put together (`a|b`,`c` and `a`,`b|c`).
+- `merge -j Left` (or `Full`) with a right file that has a header and no rows gives that file's columns, empty, instead of leaving them out.
+- `merge -m left:right -j Right` (or `Full`) keeps the key of a right row with no match; the cell came out empty unless an output name was given.
 - **`aggregate`'s `Count` counts the cells that hold something, and is 0 for a group with none.** It counted only cells that read
   as numbers, so a count of a date or a name column (`OrderDate:Count:Orders`, as the guide shows) came out empty, and a group
   whose cells were all empty got an empty cell rather than 0. It now counts every non-empty cell, as a count of rows with a value
