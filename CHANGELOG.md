@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-20
+
 ### Added
 
 - **`remove-columns --where` removes columns by what they hold**: `--where "missing>0.5"` (the share of empty cells), `"distinct<=1"` (how many
