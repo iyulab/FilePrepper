@@ -28,7 +28,7 @@ public class DropDuplicatesTask : BaseTask<DropDuplicatesOption>
         foreach (var record in recordsToProcess)
         {
             // 체크할 컬럼들의 값을 조합하여 해시키 생성
-            var key = string.Join("|", columnsToCheck.Select(col => record[col]));
+            var key = RowKey.Of(columnsToCheck.Select(col => record[col]));
 
             if (!seen.Contains(key))
             {

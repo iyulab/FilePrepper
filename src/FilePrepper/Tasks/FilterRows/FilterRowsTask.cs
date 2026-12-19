@@ -10,15 +10,10 @@ public class FilterRowsTask : BaseTask<FilterRowsOption>
     {
     }
 
-    protected override async Task<List<Dictionary<string, string>>> ProcessRecordsAsync(
-        List<Dictionary<string, string>> records)
-    {
-        var filteredRecords = records
-            .Where(record => MatchesAllConditions(record))
-            .ToList();
+    protected override bool WorksRowByRow => true;
 
-        return await Task.FromResult(filteredRecords);
-    }
+    protected override RowWork PlanRows(IReadOnlyList<string> headers, IEnumerable<Dictionary<string, string>> rows) =>
+        new(headers, record => MatchesAllConditions(record) ? record : null);
 
     private bool MatchesAllConditions(Dictionary<string, string> record)
     {

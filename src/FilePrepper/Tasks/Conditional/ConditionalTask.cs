@@ -3,87 +3,52 @@ namespace FilePrepper.Tasks.Conditional;
 /// <summary>Adds a column whose value is the result of the first condition each record meets; see <see cref="ConditionalOption"/>.</summary>
 public class ConditionalTask : BaseTask<ConditionalOption>
 {
-    private List<ConditionalExpression> _parsedConditions = new();
-
     /// <summary>Creates the task.</summary>
     /// <param name="logger">Where progress is logged.</param>
     public ConditionalTask(ILogger<ConditionalTask> logger) : base(logger) { }
 
-    protected override async Task<List<Dictionary<string, string>>> ProcessRecordsAsync(
-        List<Dictionary<string, string>> records)
+    protected override bool WorksRowByRow => true;
+
+    protected override RowWork PlanRows(IReadOnlyList<string> headers, IEnumerable<Dictionary<string, string>> rows)
     {
-        _logger.LogInformation("Starting Conditional column creation");
-        _logger.LogInformation("  Output column: {Column}", Options.OutputColumn);
-        _logger.LogInformation("  Conditions: {Count}", Options.Conditions.Count);
-
-        // Parse all conditions
-        try
-        {
-            _parsedConditions = Options.Conditions
-                .Select(ConditionalExpression.Parse)
-                .ToList();
-
-            _logger.LogInformation("Parsed {Count} conditional expressions", _parsedConditions.Count);
-        }
-        catch (Exception ex)
+        var conditions = ParsedConditions();
+        foreach (var condition in conditions.Where(condition => !headers.Contains(condition.ColumnName)))
         {
             throw new ValidationException(
-                $"Failed to parse conditions: {ex.Message}",
+                $"Column '{condition.ColumnName}' referenced in condition not found in input data",
                 ValidationExceptionErrorCode.General);
         }
 
-        // Validate that all referenced columns exist
-        var firstRecord = records.FirstOrDefault();
-        if (firstRecord != null)
+        var outputColumn = Options.OutputColumn;
+        long matched = 0, total = 0;
+        return new RowWork(
+            headers.Contains(outputColumn) ? headers : [.. headers, outputColumn],
+            record =>
+            {
+                // The first condition that holds gives the value.
+                var met = conditions.FirstOrDefault(condition =>
+                    condition.Evaluate(record.GetValueOrDefault(condition.ColumnName, string.Empty)));
+                total++;
+                if (met is not null)
+                    matched++;
+                record[outputColumn] = met is null ? Options.ElseValue : met.ResultValue;
+                return record;
+            },
+            () => _logger.LogInformation(
+                "✓ Conditional column '{Column}' created: {MatchCount} matches, {ElseCount} else values, {TotalCount} total",
+                outputColumn, matched, total - matched, total));
+    }
+
+    private List<ConditionalExpression> ParsedConditions()
+    {
+        try
         {
-            foreach (var condition in _parsedConditions)
-            {
-                if (!firstRecord.ContainsKey(condition.ColumnName))
-                {
-                    throw new ValidationException(
-                        $"Column '{condition.ColumnName}' referenced in condition not found in input data",
-                        ValidationExceptionErrorCode.General);
-                }
-            }
+            return Options.Conditions.Select(ConditionalExpression.Parse).ToList();
         }
-
-        // Apply conditional logic to each record
-        int matchCounts = 0;
-        int elseCounts = 0;
-
-        foreach (var record in records)
+        catch (Exception ex)
         {
-            string resultValue = Options.ElseValue;
-            bool matched = false;
-
-            // Evaluate conditions in order (first match wins)
-            foreach (var condition in _parsedConditions)
-            {
-                var columnValue = record.GetValueOrDefault(condition.ColumnName, string.Empty);
-
-                if (condition.Evaluate(columnValue))
-                {
-                    resultValue = condition.ResultValue;
-                    matched = true;
-                    matchCounts++;
-                    break;
-                }
-            }
-
-            if (!matched)
-            {
-                elseCounts++;
-            }
-
-            // Set the output column value
-            record[Options.OutputColumn] = resultValue;
+            throw new ValidationException($"Failed to parse conditions: {ex.Message}", ValidationExceptionErrorCode.General);
         }
-
-        _logger.LogInformation(
-            "✓ Conditional column '{Column}' created: {MatchCount} matches, {ElseCount} else values, {TotalCount} total",
-            Options.OutputColumn, matchCounts, elseCounts, records.Count);
-
-        return await Task.FromResult(records);
     }
 
     protected override IEnumerable<string> GetRequiredColumns() => Array.Empty<string>();

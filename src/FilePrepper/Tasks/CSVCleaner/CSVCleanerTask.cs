@@ -14,72 +14,49 @@ public class CSVCleanerTask : BaseTask<CSVCleanerOption>
 
     protected override IEnumerable<string> GetRequiredColumns() => Options.TargetColumns;
 
-    protected override Task<List<Dictionary<string, string>>> ProcessRecordsAsync(
-        List<Dictionary<string, string>> records)
+    protected override bool WorksRowByRow => true;
+
+    protected override RowWork PlanRows(IReadOnlyList<string> headers, IEnumerable<Dictionary<string, string>> rows)
     {
-        _logger.LogInformation("Cleaning {Count} records", records.Count);
-
-        if (records.Count == 0)
-        {
-            _logger.LogWarning("No records to process");
-            return Task.FromResult(records);
-        }
-
-        // Determine which columns to clean
-        var columnsToClean = Options.TargetColumns.Count > 0
-            ? Options.TargetColumns
-            : _originalHeaders;
-
+        var columnsToClean = (Options.TargetColumns.Count > 0 ? Options.TargetColumns : headers).ToHashSet();
         _logger.LogInformation("Cleaning {Count} column(s)", columnsToClean.Count);
 
-        // Track cleaning statistics
-        int totalCleaned = 0;
-        int totalErrors = 0;
-
-        var processedRecords = records.Select(record =>
-        {
-            var cleanedRecord = new Dictionary<string, string>();
-
-            foreach (var column in _originalHeaders)
+        long totalCleaned = 0;
+        return new RowWork(
+            headers,
+            record =>
             {
-                var value = record[column];
-
-                // Strip carriage return applies to all columns
-                if (Options.StripCarriageReturn && value.Contains('\r'))
+                foreach (var column in headers)
                 {
-                    value = value.Replace("\r", "");
-                    totalCleaned++;
-                }
+                    var value = record.GetValueOrDefault(column, string.Empty);
 
-                if (columnsToClean.Contains(column))
-                {
-                    var cleanedValue = CleanNumericValue(value, out bool wasCleaned, out bool hasError);
-
-                    if (wasCleaned)
-                        totalCleaned++;
-
-                    if (hasError && !Options.IgnoreErrors)
+                    // Strip carriage return applies to all columns
+                    if (Options.StripCarriageReturn && value.Contains('\r'))
                     {
-                        totalErrors++;
-                        throw new InvalidOperationException(
-                            $"Invalid numeric value '{value}' in column '{column}' after cleaning");
+                        value = value.Replace("\r", "");
+                        totalCleaned++;
                     }
 
-                    cleanedRecord[column] = cleanedValue;
+                    if (columnsToClean.Contains(column))
+                    {
+                        var cleaned = CleanNumericValue(value, out var wasCleaned, out var hasError);
+                        if (wasCleaned)
+                            totalCleaned++;
+                        if (hasError && !Options.IgnoreErrors)
+                        {
+                            throw new InvalidOperationException(
+                                $"Invalid numeric value '{value}' in column '{column}' after cleaning");
+                        }
+
+                        value = cleaned;
+                    }
+
+                    record[column] = value;
                 }
-                else
-                {
-                    cleanedRecord[column] = value;
-                }
-            }
 
-            return cleanedRecord;
-        }).ToList();
-
-        _logger.LogInformation("Cleaning completed: {Cleaned} values cleaned, {Errors} validation errors",
-            totalCleaned, totalErrors);
-
-        return Task.FromResult(processedRecords);
+                return record;
+            },
+            () => _logger.LogInformation("Cleaning completed: {Cleaned} values cleaned", totalCleaned));
     }
 
     private string CleanNumericValue(string value, out bool wasCleaned, out bool hasError)

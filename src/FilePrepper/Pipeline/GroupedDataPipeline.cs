@@ -101,6 +101,17 @@ public class GroupedDataPipeline
                     continue;
                 }
 
+                // The first and the last are cells as they are written, whatever they hold.
+                if (Aggregations.PicksACell(method))
+                {
+                    var held = group
+                        .Select(row => row.TryGetValue(column, out var v) ? v : string.Empty)
+                        .Where(v => !string.IsNullOrWhiteSpace(v))
+                        .ToList();
+                    resultRow[outputColumn] = held.Count == 0 ? string.Empty : method == AggregationMethod.First ? held[0] : held[^1];
+                    continue;
+                }
+
                 // Extract numeric values from the group
                 var values = group
                     .Select(row => row.TryGetValue(column, out var v) ? v : string.Empty)
@@ -126,71 +137,7 @@ public class GroupedDataPipeline
         return DataPipeline.FromData(resultRows);
     }
 
-    /// <summary>
-    /// Calculate aggregation value for a list of numeric values
-    /// </summary>
-    private static double CalculateAggregation(List<double> values, AggregationMethod method)
-    {
-        return method switch
-        {
-            AggregationMethod.Mean => values.Average(),
-            AggregationMethod.Sum => values.Sum(),
-            AggregationMethod.Min => values.Min(),
-            AggregationMethod.Max => values.Max(),
-            AggregationMethod.Count => values.Count,
-            AggregationMethod.Std => CalculateStandardDeviation(values),
-            AggregationMethod.Var => CalculateVariance(values),
-            AggregationMethod.Median => CalculateMedian(values),
-            AggregationMethod.First => values.First(),
-            AggregationMethod.Last => values.Last(),
-            _ => throw new NotImplementedException($"Aggregation method {method} is not implemented")
-        };
-    }
-
-    /// <summary>
-    /// Calculate standard deviation using sample standard deviation formula (n-1 denominator)
-    /// </summary>
-    private static double CalculateStandardDeviation(List<double> values)
-    {
-        if (values.Count <= 1)
-        {
-            return 0;
-        }
-
-        var mean = values.Average();
-        var sumOfSquares = values.Sum(v => Math.Pow(v - mean, 2));
-        return Math.Sqrt(sumOfSquares / (values.Count - 1));
-    }
-
-    /// <summary>
-    /// Calculate variance using sample variance formula (n-1 denominator)
-    /// </summary>
-    private static double CalculateVariance(List<double> values)
-    {
-        if (values.Count <= 1)
-        {
-            return 0;
-        }
-
-        var mean = values.Average();
-        return values.Sum(v => Math.Pow(v - mean, 2)) / (values.Count - 1);
-    }
-
-    /// <summary>
-    /// Calculate median value
-    /// </summary>
-    private static double CalculateMedian(List<double> values)
-    {
-        var sorted = values.OrderBy(v => v).ToList();
-        int n = sorted.Count;
-
-        if (n % 2 == 1)
-        {
-            return sorted[n / 2];
-        }
-        else
-        {
-            return (sorted[n / 2 - 1] + sorted[n / 2]) / 2.0;
-        }
-    }
+    // A group's rows are a sample of what the group stands for: its spread divides by n - 1.
+    private static double CalculateAggregation(List<double> values, AggregationMethod method) =>
+        Aggregations.Compute(values, method, sample: true);
 }

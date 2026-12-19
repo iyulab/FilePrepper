@@ -8,24 +8,19 @@ public class ValueReplaceTask : BaseTask<ValueReplaceOption>
 
     protected override IEnumerable<string> GetRequiredColumns() => Options.ReplaceMethods.Select(method => method.ColumnName);
 
-    protected override Task<List<Dictionary<string, string>>> ProcessRecordsAsync(
-        List<Dictionary<string, string>> records)
-    {
-        foreach (var method in Options.ReplaceMethods)
-        {
-            foreach (var record in records)
-            {
-                var colName = method.ColumnName;
-                if (record.TryGetValue(colName, out string? value))
-                {
-                    if (method.Replacements.TryGetValue(value, out string? v))
-                    {
-                        record[colName] = v;
-                    }
-                }
-            }
-        }
+    protected override bool WorksRowByRow => true;
 
-        return Task.FromResult(records);
+    protected override RowWork PlanRows(IReadOnlyList<string> headers, IEnumerable<Dictionary<string, string>> rows)
+    {
+        return new RowWork(headers, record =>
+        {
+            foreach (var method in Options.ReplaceMethods)
+            {
+                if (record.TryGetValue(method.ColumnName, out var value) && method.Replacements.TryGetValue(value, out var replacement))
+                    record[method.ColumnName] = replacement;
+            }
+
+            return record;
+        });
     }
 }

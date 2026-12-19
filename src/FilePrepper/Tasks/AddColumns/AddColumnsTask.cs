@@ -6,17 +6,12 @@ public class AddColumnsTask : BaseTask<AddColumnsOption>
     {
     }
 
-    protected override Task<List<Dictionary<string, string>>> ProcessRecordsAsync(
-        List<Dictionary<string, string>> records)
-    {
-        // 헤더 검증
-        var headers = records.FirstOrDefault()?.Keys.ToList() ?? new List<string>();
-        var duplicateColumns = Options.NewColumns.Keys.Where(headers.Contains).ToList();
-        var validColumns = Options.NewColumns
-            .Where(kvp => !headers.Contains(kvp.Key))
-            .ToDictionary(kvp => kvp.Key, kvp => kvp.Value);
+    protected override bool WorksRowByRow => true;
 
-        if (duplicateColumns.Any())
+    protected override RowWork PlanRows(IReadOnlyList<string> headers, IEnumerable<Dictionary<string, string>> rows)
+    {
+        var duplicateColumns = Options.NewColumns.Keys.Where(headers.Contains).ToList();
+        if (duplicateColumns.Count > 0)
         {
             var warning = $"Duplicate column names found: {string.Join(", ", duplicateColumns)}";
             _logger.LogWarning(warning);
@@ -26,20 +21,15 @@ public class AddColumnsTask : BaseTask<AddColumnsOption>
                 throw new ValidationException(warning, ValidationExceptionErrorCode.General);
             }
 
-            // IgnoreErrors가 true인 경우, 중복되지 않은 컬럼만 추가
             _logger.LogWarning("Skipping duplicate columns and continuing with valid columns");
         }
 
-        // 새 컬럼 추가 (IgnoreErrors=true인 경우 중복되지 않은 컬럼만)
-        _logger.LogInformation("Processing data and adding new columns");
-        foreach (var record in records)
+        var added = Options.NewColumns.Where(column => !headers.Contains(column.Key)).ToList();
+        return new RowWork([.. headers, .. added.Select(column => column.Key)], record =>
         {
-            foreach (var newColumn in validColumns)
-            {
-                record[newColumn.Key] = newColumn.Value;
-            }
-        }
-
-        return Task.FromResult(records);
+            foreach (var (column, value) in added)
+                record[column] = value;
+            return record;
+        });
     }
 }

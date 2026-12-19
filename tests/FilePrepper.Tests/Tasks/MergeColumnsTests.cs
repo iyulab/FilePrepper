@@ -97,4 +97,50 @@ public sealed class MergeColumnsTests : IDisposable
             ["id,x,z", "2,a,1", "2,a,3", "1,b,2"],
             Merge(JoinType.Inner, ["id"], [], "id,x\n2,a\n1,b\n", "id,z\n2,1\n1,2\n2,3\n"));
     }
+
+    [Fact]
+    public void The_output_may_be_the_first_file_and_a_failed_read_leaves_it_as_it_was()
+    {
+        var left = Path.Combine(_dir, "left.csv");
+        var right = Path.Combine(_dir, "right.csv");
+        File.WriteAllText(left, "id,x\n1,5\n");
+        File.WriteAllText(right, "id,z\n1,7\n");
+        var option = new MergeOption
+        {
+            InputPaths = [left, right],
+            OutputPath = left,
+            MergeType = MergeType.Horizontal,
+            JoinType = JoinType.Left,
+            JoinKeyColumns = [ColumnIdentifier.ByName("id")],
+        };
+        var task = new MergeTask(new Mock<ILogger<MergeTask>>().Object);
+
+        Assert.True(task.Execute(new TaskContext(option)));
+        Assert.Equal(["id,x,z", "1,5,7"], File.ReadAllLines(left));
+
+        File.WriteAllText(left, "id,x\n1,5\n2,\"open\n");
+        Assert.ThrowsAny<Exception>(() => task.Execute(new TaskContext(option)));
+        Assert.Equal("id,x\n1,5\n2,\"open\n", File.ReadAllText(left));
+        Assert.Equal(2, Directory.GetFiles(_dir).Length);
+    }
+
+    [Fact]
+    public void Files_without_a_header_line_join_by_position()
+    {
+        var left = Path.Combine(_dir, "l.csv");
+        var right = Path.Combine(_dir, "r.csv");
+        var output = Path.Combine(_dir, "o.csv");
+        File.WriteAllText(left, "1,a\n2,b\n");
+        File.WriteAllText(right, "1,p\n2,q\n");
+
+        Assert.True(new MergeTask(new Mock<ILogger<MergeTask>>().Object).Execute(new TaskContext(new MergeOption
+        {
+            InputPaths = [left, right],
+            OutputPath = output,
+            MergeType = MergeType.Horizontal,
+            JoinKeyColumns = [ColumnIdentifier.ByIndex(0)],
+            HasHeader = false,
+        })));
+        Assert.Equal(["1,a,p", "2,b,q"], File.ReadAllLines(output));
+    }
 }

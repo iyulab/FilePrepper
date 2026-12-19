@@ -98,20 +98,8 @@ public class WindowCommand : BaseCommand
             };
 
             // Parse aggregation method
-            var aggregationMethod = method.ToLowerInvariant() switch
-            {
-                "mean" => AggregationMethod.Mean,
-                "min" => AggregationMethod.Min,
-                "max" => AggregationMethod.Max,
-                "sum" => AggregationMethod.Sum,
-                "count" => AggregationMethod.Count,
-                "std" => AggregationMethod.Std,
-                "var" => AggregationMethod.Var,
-                "median" => AggregationMethod.Median,
-                "first" => AggregationMethod.First,
-                "last" => AggregationMethod.Last,
-                _ => throw new ArgumentException($"Invalid aggregation method: {method}")
-            };
+            if (!Aggregations.TryParse(method, out var aggregationMethod))
+                throw new ArgumentException($"Invalid aggregation method: {method} (valid: {Aggregations.Names})");
 
             // Validate type-specific requirements
             if (windowType == WindowType.Resample)

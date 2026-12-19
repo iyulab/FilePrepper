@@ -727,7 +727,7 @@ public class DataPipeline
         foreach (var row in rowsToProcess)
         {
             // Create composite key from selected columns
-            var key = string.Join("|", columnsToCheck.Select(col =>
+            var key = RowKey.Of(columnsToCheck.Select(col =>
                 row.TryGetValue(col, out var val) ? val : string.Empty));
 
             if (seen.Add(key))
@@ -1897,30 +1897,9 @@ public class DataPipeline
     }
 
 
-    private static double CalculateAggregation(List<double> values, AggregationMethod method)
-    {
-        return method switch
-        {
-            AggregationMethod.Mean => values.Average(),
-            AggregationMethod.Min => values.Min(),
-            AggregationMethod.Max => values.Max(),
-            AggregationMethod.Sum => values.Sum(),
-            AggregationMethod.Count => values.Count,
-            AggregationMethod.Std => Math.Sqrt(PopulationVariance(values)),
-            AggregationMethod.Var => PopulationVariance(values),
-            AggregationMethod.Median => CalculateMedian(values),
-            AggregationMethod.First => values[0],
-            AggregationMethod.Last => values[^1],
-            _ => throw new ArgumentException($"Unknown aggregation method: {method}")
-        };
-    }
-
-    // Divides by n, as Std always has: a window is the whole population being described, not a sample of one.
-    private static double PopulationVariance(List<double> values)
-    {
-        var mean = values.Average();
-        return values.Average(v => (v - mean) * (v - mean));
-    }
+    // A window is the whole of what it describes, not a sample of it: its spread divides by n.
+    private static double CalculateAggregation(List<double> values, AggregationMethod method) =>
+        Aggregations.Compute(values, method, sample: false);
 
     #endregion
 }

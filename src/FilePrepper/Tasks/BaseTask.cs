@@ -57,10 +57,12 @@ public abstract class BaseTask<TOption> : ITask
             }
 
             // 실행
-            var records = await ReadAndPreProcessAsync(context);
-            records = records.Count == 0 && Options.HasHeader && _originalHeaders.Count > 0
-                ? await ProcessAnInputWithoutRowsAsync()
-                : await ProcessRecordsAsync(records);
+            if (await TryWriteRowsAsReadAsync(context))
+                return true;
+
+            var records = ReadsRowsOnce(context.InputPath)
+                ? await ReadAndProcessRowsOnceAsync(context.InputPath)
+                : await ReadAndProcessWholeAsync(context);
             await PostProcessAndWriteAsync(records, context);
             return true;
         }
@@ -119,6 +121,152 @@ public abstract class BaseTask<TOption> : ITask
     public bool Execute(TaskContext context)
     {
         return ExecuteAsync(context).GetAwaiter().GetResult();
+    }
+
+    /// <summary>
+    /// True when the task, with the options it was given, can make its output from one pass over the rows
+    /// (<see cref="ProcessRowsOnce"/>): the rows of a delimited file are then never held together, so memory follows the output
+    /// and not the input. Every other input is read whole as before.
+    /// </summary>
+    protected virtual bool CanReadRowsOnce => false;
+
+    /// <summary>
+    /// The output records made from one pass over the rows, none only when there were no rows; called only when
+    /// <see cref="CanReadRowsOnce"/>.
+    /// </summary>
+    protected virtual List<Dictionary<string, string>> ProcessRowsOnce(DelimitedRows rows) =>
+        throw new NotSupportedException($"The {Name} task reads its input whole.");
+
+    private bool ReadsRowsOnce(string? inputPath) =>
+        CanReadRowsOnce && !string.IsNullOrEmpty(inputPath) && DataFileFormats.FromPath(inputPath) == DataFileFormat.Csv;
+
+    /// <summary>
+    /// For a task that can write its output while it reads, so that the table it makes is never held: does the whole of its work
+    /// and returns true. The default does nothing and returns false, and the task is run on its records.
+    /// </summary>
+    protected virtual async Task<bool> TryWriteRowsAsReadAsync(TaskContext context)
+    {
+        if (!WorksRowByRow || DataFileFormats.FromPath(context.InputPath) != DataFileFormat.Csv)
+            return false;
+
+        _logger.LogInformation("Reading input file: {InputPath}", context.InputPath);
+        var (headers, rows) = await OpenTableAsync(context.InputPath);
+        _originalHeaders = [.. headers];
+        _inputColumnCount = headers.Count;
+        if (ColumnsDependOnTheRows && !rows.Any())
+            throw ColumnsWithoutRows();
+
+        var records = rows.Select(cells => Record(headers, cells));
+        var work = PlanRows(headers, records);
+        if (work.Headers.Count == 0)
+            throw NoColumnsLeft(rows.Count());
+
+        await WriteRowsAsync(context.OutputPath!, work.Headers, records.Select(work.Make).OfType<Dictionary<string, string>>()
+            .Select(record => work.Headers.Select(header => record.GetValueOrDefault(header, string.Empty)).ToArray()));
+        work.Done?.Invoke();
+        return true;
+    }
+
+    /// <summary>
+    /// True for a task that makes at most one output row from each input row, looking at no other row while it does: it is written
+    /// as <see cref="PlanRows"/>, and a delimited file then passes through it a row at a time instead of being held.
+    /// </summary>
+    protected virtual bool WorksRowByRow => false;
+
+    /// <summary>What a task does with the rows of a table, for one that <see cref="WorksRowByRow"/>.</summary>
+    /// <param name="headers">The columns of the input.</param>
+    /// <param name="rows">The input, for a task that must look through it before it can begin (the categories of a column); each
+    /// enumeration may read the file again.</param>
+    protected virtual RowWork PlanRows(IReadOnlyList<string> headers, IEnumerable<Dictionary<string, string>> rows) =>
+        throw new NotSupportedException($"The {Name} task does not work row by row.");
+
+    /// <param name="Headers">The columns of the output.</param>
+    /// <param name="Make">The output row of an input row, which it may change and return; null leaves the row out.</param>
+    /// <param name="Done">Called after the last row, to say what was done.</param>
+    protected sealed record RowWork(
+        IReadOnlyList<string> Headers, Func<Dictionary<string, string>, Dictionary<string, string>?> Make, Action? Done = null);
+
+    private static Dictionary<string, string> Record(IReadOnlyList<string> headers, string[] cells)
+    {
+        var record = new Dictionary<string, string>(headers.Count);
+        for (var i = 0; i < cells.Length; i++)
+            record[headers[i]] = cells[i];
+        return record;
+    }
+
+    /// <summary>
+    /// The column names of a file and its rows as cells in their order. A delimited file is read as the rows are asked for, anew at
+    /// each enumeration; another format is read whole, once.
+    /// </summary>
+    protected async Task<(IReadOnlyList<string> Headers, IEnumerable<string[]> Rows)> OpenTableAsync(string path)
+    {
+        if (DataFileFormats.FromPath(path) == DataFileFormat.Csv)
+        {
+            using var rows = OpenRows(path);
+            return (rows.Headers, RowsOf(path));
+        }
+
+        var (records, headers) = await ReadInputAsync(path);
+        return (headers, records.Select(record =>
+            headers.Select(header => record.GetValueOrDefault(header, string.Empty)).ToArray()));
+    }
+
+    private IEnumerable<string[]> RowsOf(string path)
+    {
+        using var rows = OpenRows(path);
+        while (rows.Read())
+            yield return rows.Row();
+    }
+
+    /// <summary>
+    /// Writes rows as they come, beside the output and then in its place: a read that fails half way leaves the output as it was,
+    /// and the output may be one of the files the rows are read from.
+    /// </summary>
+    protected async Task WriteRowsAsync(string outputPath, IReadOnlyList<string> headers, IEnumerable<string[]> rows)
+    {
+        _logger.LogInformation("Writing output file: {OutputPath}", outputPath);
+        var unfinished = $"{outputPath}.{Guid.NewGuid():N}.tmp";
+        try
+        {
+            await using (var writer = new StreamWriter(unfinished))
+            await using (var csv = CsvWriter.Create(writer, CsvUtils.WriterOptions()))
+            {
+                foreach (var row in Options.HasHeader ? rows.Prepend([.. headers]) : rows)
+                {
+                    foreach (var cell in row)
+                        csv.WriteField(cell);
+                    csv.EndRecord();
+                }
+            }
+
+            File.Move(unfinished, outputPath, overwrite: true);
+        }
+        finally
+        {
+            File.Delete(unfinished);
+        }
+    }
+
+    private DelimitedRows OpenRows(string path) =>
+        DelimitedRows.Open(path, Options.Encoding, Options.SkipRows, Options.HasHeader);
+
+    private async Task<List<Dictionary<string, string>>> ReadAndProcessRowsOnceAsync(string path)
+    {
+        _logger.LogInformation("Reading input file: {InputPath}", path);
+        using var rows = OpenRows(path);
+        _originalHeaders = [.. rows.Headers];
+        _inputColumnCount = _originalHeaders.Count;
+
+        var made = ProcessRowsOnce(rows);
+        return made.Count == 0 && Options.HasHeader ? await ProcessAnInputWithoutRowsAsync() : made;
+    }
+
+    private async Task<List<Dictionary<string, string>>> ReadAndProcessWholeAsync(TaskContext context)
+    {
+        var records = await ReadAndPreProcessAsync(context);
+        return records.Count == 0 && Options.HasHeader && _originalHeaders.Count > 0
+            ? await ProcessAnInputWithoutRowsAsync()
+            : await ProcessRecordsAsync(records);
     }
 
     private async Task<List<Dictionary<string, string>>> ReadAndPreProcessAsync(TaskContext context)
@@ -204,8 +352,7 @@ public abstract class BaseTask<TOption> : ITask
     {
         if (ColumnsDependOnTheRows)
         {
-            throw new InvalidDataException(
-                $"The {Name} task decides its columns from the values in the rows, and the input has no rows.");
+            throw ColumnsWithoutRows();
         }
 
         var headersRead = _originalHeaders.ToList();
@@ -250,11 +397,21 @@ public abstract class BaseTask<TOption> : ITask
         return [];
     }
 
+    private InvalidDataException ColumnsWithoutRows() =>
+        new($"The {Name} task decides its columns from the values in the rows, and the input has no rows.");
+
     private static Dictionary<string, string> ProbeRow(IEnumerable<string> headers, string fill) =>
         headers.Distinct(StringComparer.Ordinal).ToDictionary(header => header, _ => fill, StringComparer.Ordinal);
 
-    protected abstract Task<List<Dictionary<string, string>>> ProcessRecordsAsync(
-        List<Dictionary<string, string>> records);
+    /// <summary>The output records of a table that is held whole. A task that <see cref="WorksRowByRow"/> has it from its plan.</summary>
+    protected virtual Task<List<Dictionary<string, string>>> ProcessRecordsAsync(
+        List<Dictionary<string, string>> records)
+    {
+        var work = PlanRows(_originalHeaders, records);
+        var made = records.Select(work.Make).OfType<Dictionary<string, string>>().ToList();
+        work.Done?.Invoke();
+        return Task.FromResult(made);
+    }
 
     protected virtual Task<List<Dictionary<string, string>>> PreProcessRecordsAsync(
         List<Dictionary<string, string>> records)
@@ -290,14 +447,25 @@ public abstract class BaseTask<TOption> : ITask
         if (required.Count == 0 || string.IsNullOrEmpty(context.InputPath))
             return [];
 
-        // The read is kept (one per path), so the task's own read afterwards is this one.
-        var headers = ReadInputAsync(context.InputPath).GetAwaiter().GetResult().headers;
+        var headers = ColumnsOf(context.InputPath);
         var missing = required.Where(column => !headers.Contains(column, StringComparer.Ordinal)).ToList();
         if (missing.Count == 0)
             return [];
 
         var shown = string.Join(", ", headers.Take(20)) + (headers.Count > 20 ? $", ... ({headers.Count} in all)" : string.Empty);
         return [.. missing.Select(column => $"Column '{column}' not found in the input file (columns: {shown})")];
+    }
+
+    private IReadOnlyList<string> ColumnsOf(string path)
+    {
+        if (ReadsRowsOnce(path) || (WorksRowByRow && DataFileFormats.FromPath(path) == DataFileFormat.Csv))
+        {
+            using var rows = OpenRows(path);
+            return rows.Headers;
+        }
+
+        // The read is kept (one per path), so the task's own read afterwards is this one.
+        return ReadInputAsync(path).GetAwaiter().GetResult().headers;
     }
 
     /// <summary>
@@ -381,7 +549,8 @@ public abstract class BaseTask<TOption> : ITask
                 record[headers[i]] = parser.GetString(i);
             }
             records.Add(record);
-            _logger.LogDebug("Added row: {Row}", string.Join(", ", record.Values));
+            if (_logger.IsEnabled(LogLevel.Debug))
+                _logger.LogDebug("Added row: {Row}", string.Join(", ", record.Values));
         }
 
         _logger.LogInformation("Finished reading file {Path}. Read {Count} records", path, records.Count);
@@ -429,10 +598,12 @@ public abstract class BaseTask<TOption> : ITask
         var columnsLeft = records.Count > 0 || _headersWithoutRows is not null ? headers.Count() : _originalHeaders.Count;
         if (columnsLeft == 0)
         {
-            throw new InvalidOperationException(
-                $"The {Name} task left no columns, so there is nothing to write ({_inputColumnCount} column(s) and {records.Count} row(s) were read).");
+            throw NoColumnsLeft(records.Count);
         }
     }
+
+    private InvalidOperationException NoColumnsLeft(int rowsRead) =>
+        new($"The {Name} task left no columns, so there is nothing to write ({_inputColumnCount} column(s) and {rowsRead} row(s) were read).");
 
     /// <summary>
     /// Every column any row has, in the order they first appear. The header used to be the first row's keys alone, so a column

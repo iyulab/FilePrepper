@@ -472,7 +472,8 @@ fileprepper aggregate --input <input> --output <output> --group-by <group-by> --
 | Option | Description |
 |--------|-------------|
 | `-g`, `--group-by` `<group-by>` | Columns to group by (required) |
-| `-a`, `--aggregates` `<aggregates>` | Aggregate functions in format column:function:output (e.g. Sales:Sum:TotalSales). Functions: Sum, Average, Count, Min, Max (required) |
+| `-a`, `--aggregates` `<aggregates>` | Aggregates as column:function:output (e.g. Sales:Sum:TotalSales); several are separated by commas or spaces, or given by repeating `-a`. Functions — the same as `window`: Sum, Mean (or Average), Count (0 for a group with no values), Min, Max, Median, Std and Var (of a sample: n - 1), First, Last. All but Count, First and Last read numbers only; First and Last give the first and the last cell that holds something, as written (required) |
+| `--order-by` `<column>` | The column whose order says which row of a group is First and Last — numbers, dates or text; a row with an empty cell is neither, unless its whole group has none. Without it: the file's order |
 | `--append-to-source` | Append result to source file |
 | `--output-column` `<output-column>` | Output column name template when appending |
 

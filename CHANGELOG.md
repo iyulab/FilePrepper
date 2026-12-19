@@ -7,6 +7,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking: `aggregate` takes the functions `window` takes, from one table.** `Median`, `Std`, `Var`, `First` and `Last` join `Sum`, `Count`, `Min` and `Max`, and the mean is named `Mean` - `Average` (and `avg`) are still read on the command line. `First` and `Last` give the first and the last cell of a group that holds something, as it is written - a name or a date as much as a number - in the file's order, or in the order of the column `--order-by` names (`AggregateOption.OrderByColumn`: numbers, dates or text; a row with an empty cell is neither, unless its whole group has none). A group's `Std` and `Var` are a sample's (n - 1, and 0 for one value), as in the grouped pipeline; a window's stay the population's. To move: in code, `AggregateFunction` is gone - use `AggregationMethod` (`FilePrepper.Tasks.WindowOps`), `Average` becoming `Mean`; with `--append-to-source`, a column named through `{function}` for an average is now `…Mean…` where it was `…Average…`. The grouped pipeline's `First` and `Last` give the cell as written too (a number was reformatted, and a cell that is not a number was passed over).
+- `window --method` reads a function's name the same way (`average` is `mean`), and its message for an unknown name lists the functions.
+
+### Fixed
+
+- **`drop-duplicates` no longer drops a row that only looks like another once its cells are joined.** Rows were compared as their cells
+  joined with `|`, so `a|b, c` and `a, b|c` were one row and the second was lost. `DataPipeline.DropDuplicates` did the same.
+- **`rename-columns` refuses a new name that another column has.** The two became one column and the values of one were lost, with
+  success reported. Names may still be swapped.
+- **The commands that make one row from one row pass a delimited file through a row at a time**: `filter-rows`, `expression`,
+  `conditional`, `one-hot-encoding`, `add-columns`, `remove-columns`, `rename-columns`, `reorder-columns`, `replace`, `string`,
+  `convert-type` and `clean`. They look at one
+  row to make one row and held the whole table: 2,000,000 rows of 8 columns (78 MB) took 1.8 to 3.1 GB. The output replaces an
+  existing file only when it is complete. A cell that a short row does not have reads as an empty one, as in the other commands, and a
+  column name in a condition or an expression that the file does not have is an error also when the file has no rows. `reorder-columns`
+  no longer writes a line of column numbers on top of a file that has no header line.
+- **A horizontal `merge` by key reads its first file row by row and writes each joined row at once.** It held every file and the
+  result, some 100 bytes a cell: 300,000 rows of 120 columns with 80 more joined on passed 9 GB. The other files are still held, to be
+  looked up by key, so the large table goes first. The output replaces an existing file only when it is complete.
+- **`aggregate` reads its rows once and keeps running values per group, so its memory follows the number of groups and not the
+  size of the file.** It held every cell of every column, about 1 KB a row: 3 million rows of 8 columns (148 MB of CSV) took 3.2 GB,
+  and a table of ten million did not fit. A median keeps the numbers of its
+  column; every other function, `First` and `Last` with `--order-by` included, keeps a few values per group. This covers delimited
+  text without `--append-to-source`; appending writes every row back
+  with its group's values, and Excel, Parquet and JSON are read whole as before.
+- `aggregate` counts a cell that is not a number once in its warning. A column read by two functions had each such cell counted twice.
+- Reading a delimited file no longer builds a debug line for every row when debug logging is off.
+
 ## [0.16.0] - 2026-12-19
 
 ### Changed

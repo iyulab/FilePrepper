@@ -1,6 +1,7 @@
 ﻿using System.CommandLine;
 using FilePrepper.Tasks;
 using FilePrepper.Tasks.Aggregate;
+using FilePrepper.Tasks.WindowOps;
 using Microsoft.Extensions.Logging;
 using Spectre.Console;
 
@@ -17,6 +18,7 @@ public class AggregateCommand : BaseCommand
     private readonly Option<string[]> _aggregatesOption;
     private readonly Option<bool> _appendOption;
     private readonly Option<string?> _templateOption;
+    private readonly Option<string?> _orderByOption;
 
     public AggregateCommand(ILoggerFactory loggerFactory)
         : base("aggregate", "Aggregate data based on group by columns", loggerFactory)
@@ -27,11 +29,13 @@ public class AggregateCommand : BaseCommand
 
         _groupByOption = new Option<string[]>("--group-by", new[] { "-g" }) { Description = "Columns to group by", CustomParser = result => ListOption.Split(result), Required = true };
 
-        _aggregatesOption = new Option<string[]>("--aggregates", new[] { "-a" }) { Description = "Aggregates as column:function:output (e.g. Sales:Sum:TotalSales). Several are separated by commas or spaces, or given by repeating -a. Functions: Sum, Average, Count (0 for a group with no values), Min, Max", CustomParser = result => ListOption.Split(result), AllowMultipleArgumentsPerToken = true, Required = true };
+        _aggregatesOption = new Option<string[]>("--aggregates", new[] { "-a" }) { Description = "Aggregates as column:function:output (e.g. Sales:Sum:TotalSales). Several are separated by commas or spaces, or given by repeating -a. Functions: Sum, Mean (or Average), Count (0 for a group with no values), Min, Max, Median, Std, Var, First, Last (the first and the last cell that holds something, in the file's order or in --order-by's)", CustomParser = result => ListOption.Split(result), AllowMultipleArgumentsPerToken = true, Required = true };
 
         _appendOption = new Option<bool>("--append-to-source") { Description = "Append result to source file", DefaultValueFactory = _ => false };
 
         _templateOption = new Option<string?>("--output-column") { Description = "Output column name template when appending" };
+
+        _orderByOption = new Option<string?>("--order-by") { Description = "Column whose order says which row of a group is First and Last (numbers, dates or text; a row with an empty cell is neither, unless its whole group has none). Without it: the file's order" };
 
         Add(_inputOption);
         Add(_outputOption);
@@ -39,6 +43,7 @@ public class AggregateCommand : BaseCommand
         Add(_aggregatesOption);
         Add(_appendOption);
         Add(_templateOption);
+        Add(_orderByOption);
 
         this.SetAction(async (parseResult) =>
         {
@@ -48,6 +53,7 @@ public class AggregateCommand : BaseCommand
             var aggregates = parseResult.GetValue(_aggregatesOption)!;
             var append = parseResult.GetValue(_appendOption);
             var template = parseResult.GetValue(_templateOption);
+            var orderBy = parseResult.GetValue(_orderByOption);
             var hasHeader = parseResult.GetValue(CommonOptions.HasHeader);
             var ignoreErrors = parseResult.GetValue(CommonOptions.IgnoreErrors);
             var verbose = parseResult.GetValue(CommonOptions.Verbose);
@@ -55,14 +61,14 @@ public class AggregateCommand : BaseCommand
             var skipRows = parseResult.GetValue(CommonOptions.SkipRows);
 
             return await ExecuteAsync(
-                inputPath, outputPath, groupBy, aggregates, append, template,
+                inputPath, outputPath, groupBy, aggregates, append, template, orderBy,
                 hasHeader, ignoreErrors, verbose, encoding, skipRows);
         });
     }
 
     private async Task<int> ExecuteAsync(
         string inputPath, string outputPath, string[] groupByColumns, string[] aggregateStrings,
-        bool appendToSource, string? outputColumnTemplate,
+        bool appendToSource, string? outputColumnTemplate, string? orderByColumn,
         bool hasHeader, bool ignoreErrors, bool verbose, string encoding, int skipRows)
     {
         try
@@ -86,10 +92,9 @@ public class AggregateCommand : BaseCommand
                     continue;
                 }
 
-                if (!Enum.TryParse<AggregateFunction>(parts[1], true, out var function))
+                if (!Aggregations.TryParse(parts[1], out var function))
                 {
-                    var validFunctions = string.Join(", ", Enum.GetNames<AggregateFunction>());
-                    aggErrors.Add($"Invalid function '{parts[1]}' (valid: {validFunctions})");
+                    aggErrors.Add($"Invalid function '{parts[1]}' (valid: {Aggregations.Names})");
                     continue;
                 }
 
@@ -135,6 +140,7 @@ public class AggregateCommand : BaseCommand
                 AggregateColumns = aggregateColumns,
                 AppendToSource = appendToSource,
                 OutputColumnTemplate = outputColumnTemplate,
+                OrderByColumn = orderByColumn,
                 HasHeader = hasHeader,
                 IgnoreErrors = ignoreErrors,
                 Encoding = encoding,
