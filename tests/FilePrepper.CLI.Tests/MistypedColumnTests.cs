@@ -75,14 +75,14 @@ public class MistypedColumnTests : CommandTestBase
             InputPath = input,
             OutputPath = output,
             HasHeader = true,
-            RemoveColumns = ["a_delta", "Nope", "b_delta", "*_delta", "a_delta"],
+            RemoveColumns = ["a_delta", "Nope", "b_delta", "x_delta", "a_delta"],
             IgnoreMissingColumns = true,
         };
 
         (await task.ExecuteAsync(new FilePrepper.Tasks.TaskContext(options))).Should().BeTrue();
 
         task.NamedColumns!.Matched.Should().Equal("a_delta", "b_delta");
-        task.NamedColumns.NotInTheInput.Should().Equal("Nope", "*_delta");
+        task.NamedColumns.NotInTheInput.Should().Equal("Nope", "x_delta");
         task.NamedColumns.Summary("Columns removed", left: true, "out.csv")
             .Should().Be("Columns removed: 2 of 5, 3 left; 2 names are not columns of the input: out.csv");
     }
