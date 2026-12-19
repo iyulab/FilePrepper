@@ -6,6 +6,9 @@ public class RemoveColumnsTask : BaseTask<RemoveColumnsOption>
     {
     }
 
+    /// <summary>The named columns must exist unless <c>IgnoreMissingColumns</c> is set.</summary>
+    protected override IEnumerable<string> GetRequiredColumns() => Options.IgnoreMissingColumns ? [] : Options.RemoveColumns;
+
     protected override bool WorksRowByRow => true;
 
     protected override RowWork PlanRows(IReadOnlyList<string> headers, IEnumerable<Dictionary<string, string>> rows)

@@ -282,6 +282,7 @@ fileprepper remove-columns --input <input> --output <output> --columns <columns>
 | Option | Description |
 |--------|-------------|
 | `-c`, `--columns` `<columns>` | Columns to remove (required) |
+| `--ignore-missing` | Skip a name that is not a column of the input, with a warning, instead of failing |
 
 #### rename-columns
 
@@ -294,6 +295,7 @@ fileprepper rename-columns --input <input> --output <output> --mappings <mapping
 | Option | Description |
 |--------|-------------|
 | `-m`, `--mappings` `<mappings>` | Column rename mappings in format oldName:newName (required) |
+| `--ignore-missing` | Skip a name that is not a column of the input, with a warning, instead of failing |
 
 #### reorder-columns
 
@@ -306,6 +308,7 @@ fileprepper reorder-columns --input <input> --output <output> --order <order> [o
 | Option | Description |
 |--------|-------------|
 | `--order` `<order>` | Desired column order (required) |
+| `--ignore-missing` | Skip a name that is not a column of the input, with a warning, instead of failing |
 
 #### column-interaction
 

@@ -98,7 +98,8 @@ public class RemoveColumnsTests : TaskBaseTest<RemoveColumnsTask>
         {
             InputPath = _testInputPath,
             OutputPath = _testOutputPath,
-            RemoveColumns = new List<string> { "Extra", "Extra2" }
+            RemoveColumns = new List<string> { "Extra", "Extra2" },
+            IgnoreMissingColumns = true
         };
 
         var task = new RemoveColumnsTask(_mockLogger.Object);

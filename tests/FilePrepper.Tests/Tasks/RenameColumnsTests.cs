@@ -99,7 +99,8 @@ public class RenameColumnsTests : TaskBaseTest<RenameColumnsTask>
             RenameMap = new Dictionary<string, string>
             {
                 { "NonExist", "X" }
-            }
+            },
+            IgnoreMissingColumns = true
         };
 
         var task = new RenameColumnsTask(_mockLogger.Object);
@@ -135,7 +136,8 @@ public class RenameColumnsTests : TaskBaseTest<RenameColumnsTask>
                 { "A", "X" },
                 { "B", "Y" },
                 { "NonExist", "Z" } // should be skipped
-            }
+            },
+            IgnoreMissingColumns = true
         };
 
         var task = new RenameColumnsTask(_mockLogger.Object);

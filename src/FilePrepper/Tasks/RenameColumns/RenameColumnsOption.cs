@@ -7,6 +7,13 @@ public class RenameColumnsOption : SingleInputOption
     /// </summary>
     public Dictionary<string, string> RenameMap { get; set; } = new();
 
+    /// <summary>
+    /// Skip a name that is not a column of the input, with a warning, instead of failing. Off by default: a mistyped name
+    /// would leave its column untouched with nothing but a log line to say so. Turn it on when one list of names serves
+    /// files whose columns differ.
+    /// </summary>
+    public bool IgnoreMissingColumns { get; set; }
+
     protected override string[] ValidateInternal()
     {
         var errors = new List<string>();
