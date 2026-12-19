@@ -19,6 +19,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `merge` by several key columns no longer joins rows whose values only look alike when put together (`a|b`,`c` and `a`,`b|c`).
 - `merge -j Left` (or `Full`) with a right file that has a header and no rows gives that file's columns, empty, instead of leaving them out.
 - `merge -m left:right -j Right` (or `Full`) keeps the key of a right row with no match; the cell came out empty unless an output name was given.
+- **`aggregate` reads its rows once and keeps running values per group, so its memory follows the number of groups and not the
+  size of the file.** It held every cell of every column, about 1 KB a row: 3 million rows of 8 columns (148 MB of CSV) took 3.2 GB,
+  and a table of ten million did not fit. This covers delimited text without `--append-to-source`; appending writes every row back
+  with its group's values, and Excel, Parquet and JSON are read whole as before.
+- `aggregate` counts a cell that is not a number once in its warning. A column read by two functions had each such cell counted twice.
+- Reading a delimited file no longer builds a debug line for every row when debug logging is off.
 - **`aggregate`'s `Count` counts the cells that hold something, and is 0 for a group with none.** It counted only cells that read
   as numbers, so a count of a date or a name column (`OrderDate:Count:Orders`, as the guide shows) came out empty, and a group
   whose cells were all empty got an empty cell rather than 0. It now counts every non-empty cell, as a count of rows with a value

@@ -57,10 +57,9 @@ public abstract class BaseTask<TOption> : ITask
             }
 
             // 실행
-            var records = await ReadAndPreProcessAsync(context);
-            records = records.Count == 0 && Options.HasHeader && _originalHeaders.Count > 0
-                ? await ProcessAnInputWithoutRowsAsync()
-                : await ProcessRecordsAsync(records);
+            var records = ReadsRowsOnce(context.InputPath)
+                ? await ReadAndProcessRowsOnceAsync(context.InputPath)
+                : await ReadAndProcessWholeAsync(context);
             await PostProcessAndWriteAsync(records, context);
             return true;
         }
@@ -119,6 +118,45 @@ public abstract class BaseTask<TOption> : ITask
     public bool Execute(TaskContext context)
     {
         return ExecuteAsync(context).GetAwaiter().GetResult();
+    }
+
+    /// <summary>
+    /// True when the task, with the options it was given, can make its output from one pass over the rows
+    /// (<see cref="ProcessRowsOnce"/>): the rows of a delimited file are then never held together, so memory follows the output
+    /// and not the input. Every other input is read whole as before.
+    /// </summary>
+    protected virtual bool CanReadRowsOnce => false;
+
+    /// <summary>
+    /// The output records made from one pass over the rows, none only when there were no rows; called only when
+    /// <see cref="CanReadRowsOnce"/>.
+    /// </summary>
+    protected virtual List<Dictionary<string, string>> ProcessRowsOnce(DelimitedRows rows) =>
+        throw new NotSupportedException($"The {Name} task reads its input whole.");
+
+    private bool ReadsRowsOnce(string? inputPath) =>
+        CanReadRowsOnce && !string.IsNullOrEmpty(inputPath) && DataFileFormats.FromPath(inputPath) == DataFileFormat.Csv;
+
+    private DelimitedRows OpenRows(string path) =>
+        DelimitedRows.Open(path, Options.Encoding, Options.SkipRows, Options.HasHeader);
+
+    private async Task<List<Dictionary<string, string>>> ReadAndProcessRowsOnceAsync(string path)
+    {
+        _logger.LogInformation("Reading input file: {InputPath}", path);
+        using var rows = OpenRows(path);
+        _originalHeaders = [.. rows.Headers];
+        _inputColumnCount = _originalHeaders.Count;
+
+        var made = ProcessRowsOnce(rows);
+        return made.Count == 0 && Options.HasHeader ? await ProcessAnInputWithoutRowsAsync() : made;
+    }
+
+    private async Task<List<Dictionary<string, string>>> ReadAndProcessWholeAsync(TaskContext context)
+    {
+        var records = await ReadAndPreProcessAsync(context);
+        return records.Count == 0 && Options.HasHeader && _originalHeaders.Count > 0
+            ? await ProcessAnInputWithoutRowsAsync()
+            : await ProcessRecordsAsync(records);
     }
 
     private async Task<List<Dictionary<string, string>>> ReadAndPreProcessAsync(TaskContext context)
@@ -290,14 +328,25 @@ public abstract class BaseTask<TOption> : ITask
         if (required.Count == 0 || string.IsNullOrEmpty(context.InputPath))
             return [];
 
-        // The read is kept (one per path), so the task's own read afterwards is this one.
-        var headers = ReadInputAsync(context.InputPath).GetAwaiter().GetResult().headers;
+        var headers = ColumnsOf(context.InputPath);
         var missing = required.Where(column => !headers.Contains(column, StringComparer.Ordinal)).ToList();
         if (missing.Count == 0)
             return [];
 
         var shown = string.Join(", ", headers.Take(20)) + (headers.Count > 20 ? $", ... ({headers.Count} in all)" : string.Empty);
         return [.. missing.Select(column => $"Column '{column}' not found in the input file (columns: {shown})")];
+    }
+
+    private IReadOnlyList<string> ColumnsOf(string path)
+    {
+        if (ReadsRowsOnce(path))
+        {
+            using var rows = OpenRows(path);
+            return rows.Headers;
+        }
+
+        // The read is kept (one per path), so the task's own read afterwards is this one.
+        return ReadInputAsync(path).GetAwaiter().GetResult().headers;
     }
 
     /// <summary>
@@ -381,7 +430,8 @@ public abstract class BaseTask<TOption> : ITask
                 record[headers[i]] = parser.GetString(i);
             }
             records.Add(record);
-            _logger.LogDebug("Added row: {Row}", string.Join(", ", record.Values));
+            if (_logger.IsEnabled(LogLevel.Debug))
+                _logger.LogDebug("Added row: {Row}", string.Join(", ", record.Values));
         }
 
         _logger.LogInformation("Finished reading file {Path}. Read {Count} records", path, records.Count);
