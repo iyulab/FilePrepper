@@ -34,6 +34,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`column-interaction --expression` reads `$10` as the tenth source column**, not as the first followed by a 0. A number past the last source column is
+  refused by name.
 - **`fill-missing --append-to-source` adds the filled column**, named by `--output-column` (`{column}_filled`), and leaves the one it came from. Both options
   were accepted and ignored, and the column was filled in place. A name that another column has is refused, and so is `--output-column` alone.
 - **`fill-missing` with `LinearInterpolation` fills a gap after a 0 in the first row**; the gap was left empty. It no longer searches the whole column for

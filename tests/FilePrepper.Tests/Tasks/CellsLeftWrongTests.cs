@@ -1,4 +1,5 @@
 using FilePrepper.Tasks;
+using FilePrepper.Tasks.ColumnInteraction;
 using FilePrepper.Tasks.FillMissingValues;
 using FilePrepper.Tasks.NormalizeData;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -36,6 +37,17 @@ public sealed class CellsLeftWrongTests : IDisposable
         options.OutputPath = Out;
         return new FillMissingValuesTask(NullLogger<FillMissingValuesTask>.Instance).ExecuteAsync(new TaskContext(options));
     }
+
+    private Task<bool> Custom(string expression, int columns, string input) =>
+        new ColumnInteractionTask(NullLogger<ColumnInteractionTask>.Instance).ExecuteAsync(new TaskContext(new ColumnInteractionOption
+        {
+            InputPath = input,
+            OutputPath = Out,
+            SourceColumns = [.. Enumerable.Range(1, columns).Select(i => $"c{i}")],
+            Operation = OperationType.Custom,
+            CustomExpression = expression,
+            OutputColumn = "z",
+        }));
 
     [Fact]
     public async Task Normalize_does_not_leave_a_number_raw_because_another_column_of_its_row_is_empty()
@@ -121,5 +133,22 @@ public sealed class CellsLeftWrongTests : IDisposable
         }, "a,b", "1,2", ",3"));
 
         Assert.Contains("AppendToSource", refusal.Message);
+    }
+
+    [Fact]
+    public async Task The_tenth_column_of_an_expression_is_not_the_first_and_a_zero()
+    {
+        // $10 + $1 was 50 + 5.
+        Assert.True(await Custom("$10+$1", 10, Input("c1,c2,c3,c4,c5,c6,c7,c8,c9,c10", "5,2,3,4,5,6,7,8,9,10")));
+
+        Assert.EndsWith(",15", File.ReadAllLines(Out)[1]);
+    }
+
+    [Fact]
+    public async Task An_expression_that_names_a_column_it_was_not_given_is_refused()
+    {
+        var refusal = await Assert.ThrowsAsync<ValidationException>(() => Custom("$1+$3", 2, Input("c1,c2", "5,2")));
+
+        Assert.Contains("$3", refusal.Message);
     }
 }

@@ -1,5 +1,6 @@
 using FilePrepper.Utils;
 using System.Data;
+using System.Text.RegularExpressions;
 
 namespace FilePrepper.Tasks.ColumnInteraction;
 
@@ -92,12 +93,12 @@ public class ColumnInteractionTask : BaseTask<ColumnInteractionOption>
                 ValidationExceptionErrorCode.General);
         }
 
-        string expression = Options.CustomExpression;
-        for (int i = 0; i < values.Length; i++)
-        {
-            values[i] = GetValidNumericValue(values[i]);
-            expression = expression.Replace($"${i + 1}", values[i]);
-        }
+        var numbers = values.Select(GetValidNumericValue).ToList();
+        var expression = Regex.Replace(Options.CustomExpression, @"\$([0-9]+)", name =>
+            int.TryParse(name.Groups[1].Value, out var position) && position >= 1 && position <= numbers.Count
+                ? numbers[position - 1]
+                : throw new ValidationException($"The expression names {name.Value}, and there are {numbers.Count} source column(s)",
+                    ValidationExceptionErrorCode.General));
 
         try
         {
