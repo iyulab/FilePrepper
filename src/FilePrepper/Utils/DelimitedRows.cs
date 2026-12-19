@@ -83,6 +83,15 @@ public sealed class DelimitedRows : IDisposable
         : throw new InvalidDataException(
             $"A row has {_csv.FieldCount} cell(s) and none for column '{Headers[position]}' (the header has {Headers.Count}).");
 
+    /// <summary>The cells of the current row in the order of <see cref="Headers"/>; a row that ends early gives empty cells.</summary>
+    public string[] Row()
+    {
+        var row = new string[Headers.Count];
+        for (var i = 0; i < row.Length; i++)
+            row[i] = i < _csv.FieldCount ? TextForms.Nfc(_csv.GetString(i)) : string.Empty;
+        return row;
+    }
+
     public void Dispose()
     {
         _csv.Dispose();

@@ -97,4 +97,80 @@ public sealed class MergeColumnsTests : IDisposable
             ["id,x,z", "2,a,1", "2,a,3", "1,b,2"],
             Merge(JoinType.Inner, ["id"], [], "id,x\n2,a\n1,b\n", "id,z\n2,1\n1,2\n2,3\n"));
     }
+
+    [Fact]
+    public void The_first_file_is_not_held()
+    {
+        // The managed heap after the joined rows are made and dropped says nothing; the rows alive at once do. 40,000 rows of 60
+        // cells are over 100 MB held by name, and a few hundred KB passing through.
+        var wide = string.Concat(Enumerable.Repeat(",0.123456", 60));
+        var names = string.Concat(Enumerable.Range(0, 60).Select(i => $",c{i}"));
+        var left = $"id{names}\n" + string.Concat(Enumerable.Range(0, 40_000).Select(i => $"{i}{wide}\n"));
+        var right = "id,z\n1,7\n";
+        GC.Collect();
+        var before = GC.GetTotalMemory(forceFullCollection: true);
+        long most = 0;
+        using var stop = new CancellationTokenSource();
+        var watch = new Thread(() =>
+        {
+            while (!stop.IsCancellationRequested)
+            {
+                most = Math.Max(most, GC.GetTotalMemory(forceFullCollection: true) - before);
+                Thread.Sleep(20);
+            }
+        });
+        watch.Start();
+        var lines = Merge(JoinType.Left, ["id"], [], left, right).Length;
+        stop.Cancel();
+        watch.Join();
+
+        Assert.Equal(40_001, lines);
+        Assert.True(most < 70_000_000, $"{most:N0} bytes alive at once");
+    }
+
+    [Fact]
+    public void The_output_may_be_the_first_file_and_a_failed_read_leaves_it_as_it_was()
+    {
+        var left = Path.Combine(_dir, "left.csv");
+        var right = Path.Combine(_dir, "right.csv");
+        File.WriteAllText(left, "id,x\n1,5\n");
+        File.WriteAllText(right, "id,z\n1,7\n");
+        var option = new MergeOption
+        {
+            InputPaths = [left, right],
+            OutputPath = left,
+            MergeType = MergeType.Horizontal,
+            JoinType = JoinType.Left,
+            JoinKeyColumns = [ColumnIdentifier.ByName("id")],
+        };
+        var task = new MergeTask(new Mock<ILogger<MergeTask>>().Object);
+
+        Assert.True(task.Execute(new TaskContext(option)));
+        Assert.Equal(["id,x,z", "1,5,7"], File.ReadAllLines(left));
+
+        File.WriteAllText(left, "id,x\n1,5\n2,\"open\n");
+        Assert.ThrowsAny<Exception>(() => task.Execute(new TaskContext(option)));
+        Assert.Equal("id,x\n1,5\n2,\"open\n", File.ReadAllText(left));
+        Assert.Equal(2, Directory.GetFiles(_dir).Length);
+    }
+
+    [Fact]
+    public void Files_without_a_header_line_join_by_position()
+    {
+        var left = Path.Combine(_dir, "l.csv");
+        var right = Path.Combine(_dir, "r.csv");
+        var output = Path.Combine(_dir, "o.csv");
+        File.WriteAllText(left, "1,a\n2,b\n");
+        File.WriteAllText(right, "1,p\n2,q\n");
+
+        Assert.True(new MergeTask(new Mock<ILogger<MergeTask>>().Object).Execute(new TaskContext(new MergeOption
+        {
+            InputPaths = [left, right],
+            OutputPath = output,
+            MergeType = MergeType.Horizontal,
+            JoinKeyColumns = [ColumnIdentifier.ByIndex(0)],
+            HasHeader = false,
+        })));
+        Assert.Equal(["1,a,p", "2,b,q"], File.ReadAllLines(output));
+    }
 }

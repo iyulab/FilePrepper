@@ -96,21 +96,6 @@ public class MergeTask : BaseTask<MergeOption>
         var mergedRecords = records;
         _allHeaders = new HashSet<string>(headers);
 
-        var keys = Options.JoinMappings?.Count > 0
-            ? Options.JoinMappings
-            : Options.JoinKeyColumns?.Select(column => new JoinMapping { LeftColumn = column, RightColumn = column }).ToList() ?? [];
-        if (keys.Count > 0)
-        {
-            foreach (var (rightRecords, rightHeaders) in _allFilesData.Skip(1))
-            {
-                var plan = JoinPlan.Of(headers, rightHeaders, keys);
-                mergedRecords = Join(mergedRecords, rightRecords, plan);
-                headers = plan.Headers;
-            }
-
-            return Task.FromResult(mergedRecords);
-        }
-
         // Join Key가 없는 경우는 단순히 열 추가 (행 개수가 같아야 함)
         for (int i = 1; i < _allFilesData.Count; i++)
         {
@@ -152,28 +137,79 @@ public class MergeTask : BaseTask<MergeOption>
     // MergeTask는 필수 컬럼 검증이 필요 없으므로 빈 배열 반환
     protected override IEnumerable<string> GetRequiredColumns() => Array.Empty<string>();
 
+    private IReadOnlyList<JoinMapping> JoinKeys => Options.MergeType != MergeType.Horizontal
+        ? []
+        : Options.JoinMappings?.Count > 0
+            ? Options.JoinMappings
+            : Options.JoinKeyColumns?.Select(column => new JoinMapping { LeftColumn = column, RightColumn = column }).ToList() ?? [];
+
+    /// <summary>
+    /// A join by key reads the first file row by row and writes each joined row at once; what is held is the other files, which
+    /// are looked up by key. So the large table goes first.
+    /// </summary>
+    protected override async Task<bool> TryWriteRowsAsReadAsync(TaskContext context)
+    {
+        var keys = JoinKeys;
+        if (keys.Count == 0)
+            return false;
+
+        var (headers, rows) = await OpenTableAsync(Options.InputPaths[0]);
+        foreach (var path in Options.InputPaths.Skip(1))
+        {
+            var (rightHeaders, rightRows) = await OpenTableAsync(path);
+            var plan = JoinPlan.Of(headers, rightHeaders, keys);
+            rows = Join(rows, rightRows, plan);
+            headers = plan.Headers;
+        }
+
+        using var joined = rows.GetEnumerator();
+        if (!joined.MoveNext())
+            throw new ValidationException("No records were produced during merge operation.", ValidationExceptionErrorCode.General);
+
+        await WriteRowsAsync(context.OutputPath!, headers, FromTheFirst(joined));
+        return true;
+    }
+
+    private static IEnumerable<string[]> FromTheFirst(IEnumerator<string[]> rows)
+    {
+        do
+        {
+            yield return rows.Current;
+        }
+        while (rows.MoveNext());
+    }
+
     /// <summary>The rows of the left table in their order, each with its matches, then the right rows that matched none.</summary>
-    private List<Dictionary<string, string>> Join(
-        List<Dictionary<string, string>> left, List<Dictionary<string, string>> right, JoinPlan plan)
+    private IEnumerable<string[]> Join(IEnumerable<string[]> left, IEnumerable<string[]> right, JoinPlan plan)
     {
         var matches = right.ToLookup(plan.RightKeyOf, StringComparer.Ordinal);
         var keepsLeft = Options.JoinType is JoinType.Left or JoinType.Full;
-        var result = new List<Dictionary<string, string>>();
-        var leftKeys = new HashSet<string>(StringComparer.Ordinal);
+        var keepsRight = Options.JoinType is JoinType.Right or JoinType.Full;
+        var matched = new HashSet<string>(StringComparer.Ordinal);
         foreach (var row in left)
         {
             var key = plan.LeftKeyOf(row);
-            leftKeys.Add(key);
             if (matches.Contains(key))
-                result.AddRange(matches[key].Select(match => plan.RowOf(row, match)));
+            {
+                if (keepsRight)
+                    matched.Add(key);
+                foreach (var match in matches[key])
+                    yield return plan.RowOf(row, match);
+            }
             else if (keepsLeft)
-                result.Add(plan.RowOf(row, null));
+            {
+                yield return plan.RowOf(row, null);
+            }
         }
 
-        if (Options.JoinType is JoinType.Right or JoinType.Full)
-            result.AddRange(right.Where(row => !leftKeys.Contains(plan.RightKeyOf(row))).Select(row => plan.RowOf(null, row)));
+        if (!keepsRight)
+            yield break;
 
-        return result;
+        foreach (var group in matches.Where(group => !matched.Contains(group.Key)))
+        {
+            foreach (var row in group)
+                yield return plan.RowOf(null, row);
+        }
     }
 
     private string GetUniqueHeader(string baseHeader)
@@ -206,6 +242,12 @@ public class MergeTask : BaseTask<MergeOption>
             }
         }
 
+        if (JoinKeys.Count > 0)
+        {
+            errors.AddRange(MissingJoinColumns());
+            return [.. errors.Distinct()];
+        }
+
         var files = Options.InputPaths
             .Select(path => (Path: path, Read: ReadInputAsync(path).GetAwaiter().GetResult()))
             .ToList();
@@ -220,9 +262,6 @@ public class MergeTask : BaseTask<MergeOption>
         if (errors.Count > 0)
             return [.. errors];
 
-        var keys = Options.JoinKeyColumns ?? [];
-        var mappings = Options.JoinMappings ?? [];
-        var simpleHorizontal = keys.Count == 0 && mappings.Count == 0;
         foreach (var (path, (records, headers)) in files.Skip(1))
         {
             var name = Path.GetFileName(path);
@@ -241,30 +280,37 @@ public class MergeTask : BaseTask<MergeOption>
                         errors.Add($"Headers mismatch in file {name}. Missing headers: {string.Join(", ", missing)}. Extra headers: {string.Join(", ", extra)}");
                 }
             }
-            else if (simpleHorizontal)
+            else if (records.Count != primaryRecords.Count)
             {
-                if (records.Count != primaryRecords.Count)
-                    errors.Add($"Row count mismatch for horizontal merge. Primary file has {primaryRecords.Count} rows, but {name} has {records.Count} rows.");
-            }
-            else
-            {
-                foreach (var mapping in mappings)
-                {
-                    if (mapping.LeftColumn.Name != null && !primaryHeaders.Contains(mapping.LeftColumn.Name))
-                        errors.Add($"Left join column '{mapping.LeftColumn.Name}' not found in primary file");
-                    if (mapping.RightColumn.Name != null && !headers.Contains(mapping.RightColumn.Name))
-                        errors.Add($"Right join column '{mapping.RightColumn.Name}' not found in file {name}");
-                }
-                foreach (var key in keys.Where(k => k.Name != null))
-                {
-                    if (!primaryHeaders.Contains(key.Name!))
-                        errors.Add($"Join key column '{key.Name}' not found in primary file");
-                    if (!headers.Contains(key.Name!))
-                        errors.Add($"Join key column '{key.Name}' not found in file {name}");
-                }
+                errors.Add($"Row count mismatch for horizontal merge. Primary file has {primaryRecords.Count} rows, but {name} has {records.Count} rows.");
             }
         }
 
         return [.. errors.Distinct()];
+    }
+
+    private IEnumerable<string> MissingJoinColumns()
+    {
+        var primaryHeaders = OpenTableAsync(Options.InputPaths[0]).GetAwaiter().GetResult().Headers;
+        foreach (var path in Options.InputPaths.Skip(1))
+        {
+            var name = Path.GetFileName(path);
+            var headers = OpenTableAsync(path).GetAwaiter().GetResult().Headers;
+            foreach (var mapping in Options.JoinMappings ?? [])
+            {
+                if (mapping.LeftColumn.Name != null && !primaryHeaders.Contains(mapping.LeftColumn.Name))
+                    yield return $"Left join column '{mapping.LeftColumn.Name}' not found in primary file";
+                if (mapping.RightColumn.Name != null && !headers.Contains(mapping.RightColumn.Name))
+                    yield return $"Right join column '{mapping.RightColumn.Name}' not found in file {name}";
+            }
+
+            foreach (var key in (Options.JoinKeyColumns ?? []).Where(key => key.Name != null))
+            {
+                if (!primaryHeaders.Contains(key.Name!))
+                    yield return $"Join key column '{key.Name}' not found in primary file";
+                if (!headers.Contains(key.Name!))
+                    yield return $"Join key column '{key.Name}' not found in file {name}";
+            }
+        }
     }
 }

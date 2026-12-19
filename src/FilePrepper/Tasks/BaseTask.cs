@@ -57,6 +57,9 @@ public abstract class BaseTask<TOption> : ITask
             }
 
             // 실행
+            if (await TryWriteRowsAsReadAsync(context))
+                return true;
+
             var records = ReadsRowsOnce(context.InputPath)
                 ? await ReadAndProcessRowsOnceAsync(context.InputPath)
                 : await ReadAndProcessWholeAsync(context);
@@ -136,6 +139,65 @@ public abstract class BaseTask<TOption> : ITask
 
     private bool ReadsRowsOnce(string? inputPath) =>
         CanReadRowsOnce && !string.IsNullOrEmpty(inputPath) && DataFileFormats.FromPath(inputPath) == DataFileFormat.Csv;
+
+    /// <summary>
+    /// For a task that can write its output while it reads, so that the table it makes is never held: does the whole of its work
+    /// and returns true. The default does nothing and returns false, and the task is run on its records.
+    /// </summary>
+    protected virtual Task<bool> TryWriteRowsAsReadAsync(TaskContext context) => Task.FromResult(false);
+
+    /// <summary>
+    /// The column names of a file and its rows as cells in their order. A delimited file is read as the rows are asked for, anew at
+    /// each enumeration; another format is read whole, once.
+    /// </summary>
+    protected async Task<(IReadOnlyList<string> Headers, IEnumerable<string[]> Rows)> OpenTableAsync(string path)
+    {
+        if (DataFileFormats.FromPath(path) == DataFileFormat.Csv)
+        {
+            using var rows = OpenRows(path);
+            return (rows.Headers, RowsOf(path));
+        }
+
+        var (records, headers) = await ReadInputAsync(path);
+        return (headers, records.Select(record =>
+            headers.Select(header => record.GetValueOrDefault(header, string.Empty)).ToArray()));
+    }
+
+    private IEnumerable<string[]> RowsOf(string path)
+    {
+        using var rows = OpenRows(path);
+        while (rows.Read())
+            yield return rows.Row();
+    }
+
+    /// <summary>
+    /// Writes rows as they come, beside the output and then in its place: a read that fails half way leaves the output as it was,
+    /// and the output may be one of the files the rows are read from.
+    /// </summary>
+    protected async Task WriteRowsAsync(string outputPath, IReadOnlyList<string> headers, IEnumerable<string[]> rows)
+    {
+        _logger.LogInformation("Writing output file: {OutputPath}", outputPath);
+        var unfinished = $"{outputPath}.{Guid.NewGuid():N}.tmp";
+        try
+        {
+            await using (var writer = new StreamWriter(unfinished))
+            await using (var csv = CsvWriter.Create(writer, CsvUtils.WriterOptions()))
+            {
+                foreach (var row in Options.HasHeader ? rows.Prepend([.. headers]) : rows)
+                {
+                    foreach (var cell in row)
+                        csv.WriteField(cell);
+                    csv.EndRecord();
+                }
+            }
+
+            File.Move(unfinished, outputPath, overwrite: true);
+        }
+        finally
+        {
+            File.Delete(unfinished);
+        }
+    }
 
     private DelimitedRows OpenRows(string path) =>
         DelimitedRows.Open(path, Options.Encoding, Options.SkipRows, Options.HasHeader);

@@ -3,24 +3,27 @@ namespace FilePrepper.Tasks.Merge;
 /// <summary>
 /// The columns a join makes, settled from the two headers before any row is seen: every row gets the same ones, whether it has a
 /// match or not, and a column of the right table whose name is taken gets a numbered name instead of writing over the left one.
+/// Rows are cells in the order of their header.
 /// </summary>
 internal sealed class JoinPlan
 {
     /// <summary>What joins the values of several key columns: it is not in a data cell, so ("a|b","c") and ("a","b|c") stay apart.</summary>
     private const char KeySeparator = '\u001F';
 
-    private readonly string[] _leftKeys;
-    private readonly string[] _rightKeys;
-    private readonly (string Source, string Output)[] _left;
-    private readonly (string Source, string Output)[] _right;
+    private readonly int[] _leftKeys;
+    private readonly int[] _rightKeys;
+    private readonly int _leftCount;
 
-    private JoinPlan(string[] leftKeys, string[] rightKeys, (string, string)[] left, (string, string)[] right)
+    /// <summary>The positions in a right row of the columns it adds: all but its keys.</summary>
+    private readonly int[] _added;
+
+    private JoinPlan(int[] leftKeys, int[] rightKeys, int leftCount, int[] added, List<string> headers)
     {
         _leftKeys = leftKeys;
         _rightKeys = rightKeys;
-        _left = left;
-        _right = right;
-        Headers = [.. _left.Concat(_right).Select(column => column.Output)];
+        _leftCount = leftCount;
+        _added = added;
+        Headers = headers;
     }
 
     /// <summary>The columns of the joined table, in order.</summary>
@@ -36,63 +39,70 @@ internal sealed class JoinPlan
         // A key renamed by an earlier file of the same merge goes by its new name from then on.
         var leftKeys = keys.Select(key =>
             key.LeftColumn.Name is { } name && !leftHeaders.Contains(name) && !string.IsNullOrEmpty(key.OutputColumnName)
-                ? key.OutputColumnName
-                : NameIn(leftHeaders, key.LeftColumn, "left")).ToArray();
-        var rightKeys = keys.Select(key => NameIn(rightHeaders, key.RightColumn, "right")).ToArray();
+                ? PositionIn(leftHeaders, ColumnIdentifier.ByName(key.OutputColumnName), "left")
+                : PositionIn(leftHeaders, key.LeftColumn, "left")).ToArray();
+        var rightKeys = keys.Select(key => PositionIn(rightHeaders, key.RightColumn, "right")).ToArray();
 
-        var left = leftHeaders.Select(header =>
+        var left = leftHeaders.ToArray();
+        for (var i = 0; i < keys.Count; i++)
         {
-            var key = Array.IndexOf(leftKeys, header);
-            return (header, key >= 0 && !string.IsNullOrEmpty(keys[key].OutputColumnName) ? keys[key].OutputColumnName! : header);
-        }).ToArray();
+            if (!string.IsNullOrEmpty(keys[i].OutputColumnName))
+                left[leftKeys[i]] = keys[i].OutputColumnName!;
+        }
 
-        var taken = left.Select(column => column.Item2).ToHashSet(StringComparer.Ordinal);
+        var taken = left.ToHashSet(StringComparer.Ordinal);
         if (taken.Count != left.Length)
         {
             throw new ValidationException(
                 "The output name of a join key is the name of another column of the left file.", ValidationExceptionErrorCode.General);
         }
 
-        var others = rightHeaders.Where(header => !rightKeys.Contains(header)).ToArray();
+        var added = Enumerable.Range(0, rightHeaders.Count).Where(position => !rightKeys.Contains(position)).ToArray();
         // A name of the right table that is free keeps it, so a numbered name is not one of those either.
-        var kept = others.Where(header => !taken.Contains(header)).ToArray();
-        var reserved = new HashSet<string>(taken.Concat(kept), StringComparer.Ordinal);
-        var right = others.Select(header => (header, taken.Contains(header) ? NumberedName(header, reserved) : header)).ToArray();
-        return new JoinPlan(leftKeys, rightKeys, left, right);
+        var reserved = new HashSet<string>(taken.Concat(added.Select(position => rightHeaders[position])), StringComparer.Ordinal);
+        var right = added.Select(position => rightHeaders[position])
+            .Select(name => taken.Contains(name) ? NumberedName(name, reserved) : name);
+        return new JoinPlan(leftKeys, rightKeys, left.Length, added, [.. left, .. right]);
     }
 
-    public string LeftKeyOf(Dictionary<string, string> row) => KeyOf(row, _leftKeys);
+    public string LeftKeyOf(string[] row) => KeyOf(row, _leftKeys);
 
-    public string RightKeyOf(Dictionary<string, string> row) => KeyOf(row, _rightKeys);
+    public string RightKeyOf(string[] row) => KeyOf(row, _rightKeys);
 
     /// <summary>A row of the joined table; a side with no row gives empty cells, and the key columns hold the side there is.</summary>
-    public Dictionary<string, string> RowOf(Dictionary<string, string>? left, Dictionary<string, string>? right)
+    public string[] RowOf(string[]? left, string[]? right)
     {
-        var row = new Dictionary<string, string>(_left.Length + _right.Length);
-        foreach (var (source, output) in _left)
+        var row = new string[Headers.Count];
+        Array.Fill(row, string.Empty);
+        if (left is not null)
         {
-            var key = left is null ? Array.IndexOf(_leftKeys, source) : -1;
-            row[output] = key >= 0 ? CellOf(right, _rightKeys[key]) : CellOf(left, source);
+            left.CopyTo(row, 0);
+        }
+        else if (right is not null)
+        {
+            for (var i = 0; i < _leftKeys.Length; i++)
+                row[_leftKeys[i]] = right[_rightKeys[i]];
         }
 
-        foreach (var (source, output) in _right)
-            row[output] = CellOf(right, source);
+        for (var i = 0; right is not null && i < _added.Length; i++)
+            row[_leftCount + i] = right[_added[i]];
         return row;
     }
 
-    private static string CellOf(Dictionary<string, string>? row, string column) =>
-        row?.GetValueOrDefault(column, string.Empty) ?? string.Empty;
+    private static string KeyOf(string[] row, int[] positions) => positions.Length == 1
+        ? row[positions[0]]
+        : string.Join(KeySeparator, positions.Select(position => row[position]));
 
-    private static string KeyOf(Dictionary<string, string> row, string[] columns) => columns.Length == 1
-        ? CellOf(row, columns[0])
-        : string.Join(KeySeparator, columns.Select(column => CellOf(row, column)));
-
-    private static string NameIn(IReadOnlyList<string> headers, ColumnIdentifier column, string side)
+    private static int PositionIn(IReadOnlyList<string> headers, ColumnIdentifier column, string side)
     {
-        if (column.Name is not null && headers.Contains(column.Name))
-            return column.Name;
+        for (var i = 0; column.Name is not null && i < headers.Count; i++)
+        {
+            if (string.Equals(headers[i], column.Name, StringComparison.Ordinal))
+                return i;
+        }
+
         if (column.Name is null && column.Index is { } index && index >= 0 && index < headers.Count)
-            return headers[index];
+            return index;
 
         throw new ValidationException(
             $"Join key column '{column}' is not a column of the {side} file (columns: {string.Join(", ", headers)})",

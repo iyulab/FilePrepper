@@ -13,6 +13,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A horizontal `merge` by key reads its first file row by row and writes each joined row at once.** It held every file and the
+  result, some 100 bytes a cell: 300,000 rows of 120 columns with 80 more joined on passed 9 GB. The other files are still held, to be
+  looked up by key, so the large table goes first. The output replaces an existing file only when it is complete.
 - **A horizontal `merge` by key keeps both columns when the files share a column name.** With `-k` the right file's values were
   written over the left file's, and a left row with no match lost its value to an empty cell, with exit code 0; with `-m` every row
   opened another column (`amount_2`, `amount_3`, …). The right file's column is now named `amount_2`, as in a merge without keys.
