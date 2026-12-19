@@ -4,7 +4,7 @@ namespace FilePrepper.Tasks;
 /// What a task that tolerates names that are not columns of the input did with the names it was given.
 /// </summary>
 /// <param name="InputColumnCount">How many columns the input had.</param>
-/// <param name="Matched">The named columns the input has, in the order they were named, each once.</param>
+/// <param name="Matched">The named columns the input has, in the order they were named, then those found by what they hold; each once.</param>
 /// <param name="NotInTheInput">The names that are not a column of the input (skipped with a warning), each once.</param>
 public sealed record NamedColumnsOutcome(int InputColumnCount, IReadOnlyList<string> Matched, IReadOnlyList<string> NotInTheInput)
 {

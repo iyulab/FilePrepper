@@ -95,15 +95,15 @@ public record ColumnStatistics
             Std = Math.Sqrt(variance),
             Min = values[0],  // Already sorted
             Max = values[^1],
-            Median = CalculatePercentile(values, 0.5),
-            Q1 = CalculatePercentile(values, 0.25),
-            Q3 = CalculatePercentile(values, 0.75),
+            Median = PercentileOfSorted(values, 0.5),
+            Q1 = PercentileOfSorted(values, 0.25),
+            Q3 = PercentileOfSorted(values, 0.75),
             Count = values.Count,
             NullCount = allValues.Count - values.Count
         };
     }
 
-    private static double CalculatePercentile(List<double> sortedValues, double percentile)
+    internal static double PercentileOfSorted(List<double> sortedValues, double percentile)
     {
         if (sortedValues.Count == 0)
         {

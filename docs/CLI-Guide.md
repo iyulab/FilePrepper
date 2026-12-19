@@ -29,6 +29,16 @@ Input and output are `-i, --input` and `-o, --output` on every command (`merge` 
 
 An option that takes a list (`--columns a,b`) may also be given more than once (`--columns a --columns b`); every occurrence counts, in the order given.
 
+### Columns by pattern
+
+The list of columns of `remove-columns`, `reorder-columns`, `normalize`, `one-hot-encoding`, `stats`, `window`, `clean` and `drop-duplicates` takes patterns beside names: `*` is any run of characters, `?` is one, and case counts. A pattern gives its columns in the file's order.
+
+```bash
+fileprepper remove-columns -i wide.csv -o out.csv -c "*_delta,sensor_0?,notes"
+```
+
+A pattern that reaches no column is refused, as a name that is not there is. A column whose own name is written is that column (`Smokes?`); `\*` and `\?` are the characters themselves. Quote a pattern, or the shell may expand it into file names.
+
 ## Supported File Formats
 
 - **CSV** (.csv) - Comma-Separated Values (a file named `.csv` whose header holds `;`, a tab or `|` and no comma, with the same count on every line, is read with that delimiter; output is always comma-separated)
@@ -64,7 +74,7 @@ fileprepper normalize --input <input> --output <output> --columns <columns> --me
 | Option | Description |
 |--------|-------------|
 | `-c`, `--columns` `<columns>` | Columns to normalize (required) |
-| `-m`, `--method` `<method>` | Normalization method (MinMax/ZScore) (required) |
+| `-m`, `--method` `<method>` | Normalization method (MinMax/ZScore/Robust) (required) |
 | `--min` `<min>` | Min value for MinMax scaling [default: 0] |
 | `--max` `<max>` | Max value for MinMax scaling [default: 1] |
 
@@ -200,8 +210,8 @@ fileprepper fill-missing --input <input> --output <output> --methods <methods> [
 | Option | Description |
 |--------|-------------|
 | `-m`, `--methods` `<methods>` | Fill methods in format column:method[:value] (e.g. Age:Mean or Score:FixedValue:0) (required) |
-| `--append-to-source` | Append to source |
-| `--output-column` `<output-column>` | Output column template |
+| `--append-to-source` | Keep each column as it is and add the filled one after the others |
+| `--output-column` `<output-column>` | Name of an added column (with --append-to-source); {column} is replaced, e.g. {column}_filled |
 
 #### drop-duplicates
 
@@ -235,12 +245,14 @@ Remove constant or low-variety columns from the input file
 
 ```bash
 fileprepper remove-constants --input <input> --output <output> [options]
+fileprepper remove-constants --input <input> --report-only [--json]
 ```
 
 | Option | Description |
 |--------|-------------|
 | `-t`, `--threshold` `<threshold>` | Remove columns whose distinct values / rows is at or below this (0.0 = exact constants only, 0.01 = at most 1% distinct values) [default: 0] |
-| `--report-only` | Only report constant columns without removing them |
+| `--report-only` | Say which columns would be removed and why, and write no file |
+| `--json` | With --report-only: write the report as JSON |
 
 #### clean
 
@@ -277,12 +289,30 @@ Remove specified columns from the input file
 
 ```bash
 fileprepper remove-columns --input <input> --output <output> --columns <columns> [options]
+fileprepper remove-columns --input <input> --output <output> --where "missing>0.5"
+fileprepper remove-columns --input <input> --where "missing>0.5" --report-only [--json]
 ```
 
 | Option | Description |
 |--------|-------------|
-| `-c`, `--columns` `<columns>` | Columns to remove (required) |
+| `-c`, `--columns` `<columns>` | Columns to remove, by name or pattern (*_delta); required unless --where is given |
+| `--where` `<where>` | Remove the columns that meet every condition on what they hold: missing (share of empty cells) or distinct (number of values), e.g. missing>0.5 |
 | `--ignore-missing` | Skip a name that is not a column of the input, with a warning, instead of failing |
+
+`--where` takes `missing` (the share of the rows whose cell is empty or only white space, from 0 to 1; a text such as `NA` is a value) and `distinct` (how many different texts, an empty cell being one) with `>`, `>=`, `<`, `<=` or `=`. Several conditions (`"missing>0.5,distinct<=3"`) must all hold; `--columns` beside them adds its own columns. Quote a condition: `<` and `>` redirect in a shell.
+
+`--report-only` gives the columns with the reason for each (`named`, or the conditions). As JSON (ASCII, other characters as `\uXXXX`), here and for `remove-constants` (`constant`, `low-variety`):
+
+```json
+{
+  "rows": 4,
+  "inputColumnCount": 5,
+  "columns": [
+    { "column": "gone", "reason": "missing>0.5", "distinct": 3, "missing": 0.75 }
+  ],
+  "notInTheInput": []
+}
+```
 
 #### rename-columns
 
@@ -307,7 +337,7 @@ fileprepper reorder-columns --input <input> --output <output> --order <order> [o
 
 | Option | Description |
 |--------|-------------|
-| `--order` `<order>` | Desired column order (required) |
+| `--order` `<order>` | Desired column order, by name or pattern (*_delta) (required) |
 | `--ignore-missing` | Skip a name that is not a column of the input, with a warning, instead of failing |
 
 #### column-interaction

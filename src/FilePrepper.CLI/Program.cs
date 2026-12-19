@@ -24,7 +24,7 @@ public class Program
             ConfigureLogging(LogLevelFor(args));
 
             // Display banner
-            if (!BaseCommand.Quiet)
+            if (ShowsBanner(args))
             {
                 DisplayBanner();
             }
@@ -60,6 +60,9 @@ public class Program
 
     /// <summary>Whether <c>-q</c> / <c>--quiet</c> is among the arguments.</summary>
     public static bool IsQuiet(string[] args) => args.Any(arg => arg is "-q" or "--quiet");
+
+    /// <summary>Whether the banner comes first: not for <c>--quiet</c>, nor for <c>--json</c>, whose reader takes the whole output as JSON.</summary>
+    public static bool ShowsBanner(string[] args) => !IsQuiet(args) && !args.Contains("--json");
 
     /// <summary>
     /// The log level the arguments ask for: errors only for <c>--quiet</c>, debug for <c>--verbose</c> (or <c>-v</c> after a

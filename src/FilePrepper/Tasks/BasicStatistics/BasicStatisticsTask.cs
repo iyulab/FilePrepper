@@ -7,6 +7,8 @@ public class BasicStatisticsTask : BaseTask<BasicStatisticsOption>
     {
     }
 
+    protected override bool TakesColumnPatterns => true;
+
     protected override async Task<List<Dictionary<string, string>>> ProcessRecordsAsync(
         List<Dictionary<string, string>> records)
     {
@@ -30,7 +32,7 @@ public class BasicStatisticsTask : BaseTask<BasicStatisticsOption>
         {
             var columnData = new Dictionary<string, List<double>>();
 
-            foreach (var column in Options.TargetColumns)
+            foreach (var column in ColumnsNamed(Options.TargetColumns))
             {
                 columnData[column] = new List<double>();
 
@@ -112,7 +114,7 @@ public class BasicStatisticsTask : BaseTask<BasicStatisticsOption>
         Dictionary<string, Dictionary<StatisticType, double>> columnStats)
     {
         var columnData = new Dictionary<string, List<double>>();
-        foreach (var column in Options.TargetColumns)
+        foreach (var column in ColumnsNamed(Options.TargetColumns))
         {
             columnData[column] = records
                 .Where(r => CsvUtils.TryParseNumeric(r[column], out _))
@@ -124,7 +126,7 @@ public class BasicStatisticsTask : BaseTask<BasicStatisticsOption>
         {
             foreach (var record in records)
             {
-                foreach (var column in Options.TargetColumns.Where(c => columnStats.ContainsKey(c)))
+                foreach (var column in columnStats.Keys)
                 {
                     var stats = columnStats[column];
                     if (!CsvUtils.TryParseNumeric(record[column], out var value))

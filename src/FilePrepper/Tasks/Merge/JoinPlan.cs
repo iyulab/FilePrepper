@@ -55,11 +55,19 @@ internal sealed class JoinPlan
         }
 
         var added = Enumerable.Range(0, rightHeaders.Count).Where(position => !rightKeys.Contains(position)).ToArray();
-        // A name of the right table that is free keeps it, so a numbered name is not one of those either.
-        var reserved = new HashSet<string>(taken.Concat(added.Select(position => rightHeaders[position])), StringComparer.Ordinal);
-        var right = added.Select(position => rightHeaders[position])
-            .Select(name => taken.Contains(name) ? NumberedName(name, reserved) : name);
+        var right = RightNames(taken, added.Select(position => rightHeaders[position]).ToArray());
         return new JoinPlan(leftKeys, rightKeys, left.Length, added, [.. left, .. right]);
+    }
+
+    /// <summary>
+    /// The names the columns of the right table take beside those of the left one: their own, or a numbered one (<c>_2</c>, <c>_3</c>)
+    /// where the left table has that name. The one rule of every join.
+    /// </summary>
+    internal static string[] RightNames(IReadOnlySet<string> left, IReadOnlyList<string> right)
+    {
+        // A name of the right table that is free keeps it, so a numbered name is not one of those either.
+        var reserved = new HashSet<string>(left.Concat(right), StringComparer.Ordinal);
+        return right.Select(name => left.Contains(name) ? NumberedName(name, reserved) : name).ToArray();
     }
 
     public string LeftKeyOf(string[] row) => KeyOf(row, _leftKeys);

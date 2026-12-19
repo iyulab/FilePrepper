@@ -12,6 +12,8 @@ namespace FilePrepper.Tasks.ReorderColumns
         /// <summary>The named columns must exist unless <c>IgnoreMissingColumns</c> is set.</summary>
         protected override IEnumerable<string> GetRequiredColumns() => Options.IgnoreMissingColumns ? [] : Options.Order;
 
+        protected override bool TakesColumnPatterns => true;
+
         protected override bool WorksRowByRow => true;
 
         protected override RowWork PlanRows(IReadOnlyList<string> headers, IEnumerable<Dictionary<string, string>> rows)
@@ -21,7 +23,7 @@ namespace FilePrepper.Tasks.ReorderColumns
             WarnOfNamesNotInTheInput(Options.Order, "ignored");
 
             // The columns named, in the order given, then the others as they stood.
-            var order = Options.Order.Intersect(headers).Union(headers).ToList();
+            var order = ColumnsNamed(Options.Order).Union(headers).ToList();
             return new RowWork(order, record =>
                 order.ToDictionary(column => column, column => record.GetValueOrDefault(column, string.Empty)));
         }

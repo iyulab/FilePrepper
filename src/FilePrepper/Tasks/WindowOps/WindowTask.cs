@@ -9,6 +9,8 @@ public class WindowTask : BaseTask<WindowOption>
 {
     public WindowTask(ILogger<WindowTask> logger) : base(logger) { }
 
+    protected override bool TakesColumnPatterns => true;
+
     protected override IEnumerable<string> GetRequiredColumns() =>
         Options.Type == WindowType.Resample && !string.IsNullOrEmpty(Options.TimeColumn)
             ? [.. Options.TargetColumns ?? [], Options.TimeColumn]
@@ -55,7 +57,7 @@ public class WindowTask : BaseTask<WindowOption>
         }
 
         var outputColumn = (string column) => Options.Type == WindowType.Rolling ? column + Options.OutputSuffix : column;
-        foreach (var column in (Options.TargetColumns ?? []).Distinct(StringComparer.Ordinal))
+        foreach (var column in ColumnsNamed(Options.TargetColumns))
         {
             var name = outputColumn(column);
             if (processedRecords.Count > 0 && processedRecords.All(record => string.IsNullOrEmpty(record.GetValueOrDefault(name))))
@@ -113,7 +115,7 @@ public class WindowTask : BaseTask<WindowOption>
             Options.TimeColumn!,
             Options.Window!,
             Options.Method,
-            Options.TargetColumns ?? Array.Empty<string>()
+            [.. ColumnsNamed(Options.TargetColumns)]
         );
     }
 
@@ -125,7 +127,7 @@ public class WindowTask : BaseTask<WindowOption>
         return pipeline.Rolling(
             Options.WindowSize,
             Options.Method,
-            Options.TargetColumns ?? Array.Empty<string>(),
+            [.. ColumnsNamed(Options.TargetColumns)],
             Options.OutputSuffix
         );
     }

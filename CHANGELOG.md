@@ -7,6 +7,53 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`remove-columns --where` removes columns by what they hold**: `--where "missing>0.5"` (the share of empty cells), `"distinct<=1"` (how many
+  different values, an empty cell being one). Several conditions must all hold; columns named with `--columns` are removed beside them.
+- `remove-columns --report-only` says which columns would go and why, and `--json` (here and on `remove-constants`) gives the report to a program:
+  each column with its reason, its number of values and its share of empty cells.
+- **Columns can be named by pattern**: `*_delta`, `sensor_0?`. Every option that is a plain list of columns takes them beside names - `remove-columns`,
+  `reorder-columns`, `normalize`, `one-hot-encoding`, `stats`, `window`, `clean`, `drop-duplicates`, and the same lists of the tasks' options in code.
+  A pattern that reaches no column is refused like a mistyped name. The other commands do not read patterns and refuse one as a name that is not
+  there. `ColumnSelector` (`FilePrepper.Utils`) is the same reading for a program of yours.
+
+### Changed
+
+- **Breaking: `replace` finds a number however it is spelled.** A value to replace that is a number (`99`) also replaces `99.0` and `9.9e1`,
+  which were left as they were: a column of whole numbers with gaps is often written with decimals by the program that saved it, so a code
+  replaced in one file stayed in the next. A spelling listed itself comes first, a number written with a leading zero (`007`) is still
+  compared as text, and so is everything that is not a number. To keep one spelling apart, list it with itself as the replacement.
+- **Breaking: `DataPipeline.Join` names a column both tables have `value_2`**, as the `merge` command does, where it was `value_right`. To keep the old
+  name, rename the column after the join, or give `rightPrefix`.
+- `DataPipeline.Join` refuses a name in `selectColumns` that the right table does not have; the column was left out of matched rows and empty in the others.
+- **Breaking: `remove-constants --report-only` writes no file.** It asked for an `--output` and wrote a copy of the input there; it now needs none, and
+  writes none when one is given. `--output` is still required otherwise.
+- **Breaking: `fill-missing --output-column` without `--append-to-source` is refused**; it was ignored. Leave it out to fill in place, or add
+  `--append-to-source` for a column beside it.
+- **Breaking:** `CsvUtils.ParseNumericColumns` and `CsvUtils.ValidateNumericColumns` are gone; nothing used them. `CsvUtils.TryParseNumeric` reads one cell.
+- `remove-constants` reads a delimited file a row at a time instead of holding it.
+- `fill-missing`, `scale`, `normalize`, `extract-date`, `datetime` and `column-interaction` do too: 2,000,000 rows of 8 columns (80 MB) took 1.8 to 2.0 GB
+  and take 50 to 75 MB. `scale` and `normalize` keep a few running values of a column and read the file once or twice more to have them; a mean, a median
+  and `Robust` keep the numbers of their column, a backward fill and an interpolation the ends of its gaps. The output replaces an existing file only when
+  it is complete. `column-interaction` refuses an output column the file already has also when the file has no rows.
+
+### Fixed
+
+- **`column-interaction --expression` reads `$10` as the tenth source column**, not as the first followed by a 0. A number past the last source column is
+  refused by name.
+- **`fill-missing --append-to-source` adds the filled column**, named by `--output-column` (`{column}_filled`), and leaves the one it came from. Both options
+  were accepted and ignored, and the column was filled in place. A name that another column has is refused.
+- **`fill-missing` with `LinearInterpolation` fills a gap after a 0 in the first row**; the gap was left empty. It no longer searches the whole column for
+  each gap.
+- **`normalize` no longer leaves a number as it was because another column of its row is empty.** With two columns or more, a row that had no number
+  in one of them was passed over whole, so a column came out with scaled and unscaled numbers side by side and success reported, and its least,
+  greatest and mean were those of the complete rows only. Each cell is now taken by itself, as `scale` does.
+- **`normalize --method Robust` is (value - median) / interquartile range**, as in `DataPipeline.Normalize`. It gave z-scores. A column whose quartiles
+  are one value is refused.
+- `DataPipeline.Join` with keys of different names lost the key of a right row with no match (`Right`, `Outer`), wrote over a left column whose name a
+  prefixed right column came to, and gave no columns when no row matched.
+
 ## [0.17.0] - 2026-12-19
 
 ### Added

@@ -12,9 +12,11 @@ public class RemoveConstantsOption : SingleInputOption
     public double UniqueRatioThreshold { get; set; } = 0.0;
 
     /// <summary>
-    /// When true, only reports constant columns without removing them.
+    /// When true, finds the columns and says which and why (<see cref="RemoveConstantsTask.Report"/>); nothing is written.
     /// </summary>
     public bool ReportOnly { get; set; } = false;
+
+    protected internal override bool WritesOutput => !ReportOnly;
 
     protected override string[] ValidateInternal()
     {

@@ -1,4 +1,4 @@
-﻿using System.Text;
+using System.Text;
 using CsvHelper;
 
 namespace FilePrepper.Utils;
@@ -90,83 +90,5 @@ public static class CsvUtils
     {
         value = 0;
         return !string.IsNullOrWhiteSpace(input) && NumberText.TryParse(input, out value);
-    }
-
-    public static Dictionary<string, double> ParseNumericColumns(
-        Dictionary<string, string> record,
-        string[] columns,
-        bool ignoreErrors = false,
-        double? defaultValue = null)
-    {
-        var result = new Dictionary<string, double>();
-        foreach (var col in columns)
-        {
-            if (!record.TryGetValue(col, out string? value))
-            {
-                if (ignoreErrors && defaultValue.HasValue)
-                {
-                    result[col] = defaultValue.Value;
-                    continue;
-                }
-                throw new KeyNotFoundException($"Column not found: {col}");
-            }
-
-            if (TryParseNumeric(value, out var v))
-            {
-                result[col] = v;
-            }
-            else if (ignoreErrors && defaultValue.HasValue)
-            {
-                result[col] = defaultValue.Value;
-            }
-            else
-            {
-                throw new ArgumentException($"Invalid numeric value in column {col}: {record[col]}");
-            }
-        }
-        return result;
-    }
-
-    public static bool ValidateNumericColumns(
-        this Dictionary<string, string> record,
-        IEnumerable<string> numericColumns,
-        out Dictionary<string, double> numericValues,
-        bool ignoreErrors = false,
-        string? defaultValue = null)
-    {
-        numericValues = [];
-
-        foreach (var column in numericColumns)
-        {
-            if (!record.TryGetValue(column, out string? value))
-            {
-                if (ignoreErrors && defaultValue != null)
-                {
-                    if (NumberText.TryParse(defaultValue, out var defaultNum))
-                    {
-                        numericValues[column] = defaultNum;
-                        continue;
-                    }
-                }
-                return false;
-            }
-
-            if (!CsvUtils.TryParseNumeric(value, out var v2))
-            {
-                if (ignoreErrors && defaultValue != null)
-                {
-                    if (NumberText.TryParse(defaultValue, out var defaultNum))
-                    {
-                        numericValues[column] = defaultNum;
-                        continue;
-                    }
-                }
-                return false;
-            }
-
-            numericValues[column] = v2;
-        }
-
-        return true;
     }
 }

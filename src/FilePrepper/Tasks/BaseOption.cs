@@ -11,6 +11,9 @@ public abstract class BaseOption : ITaskOption
 
     public bool IsValid => Validate().Length == 0;
 
+    /// <summary>False for a run that only reports: it writes no file and needs no output path.</summary>
+    protected internal virtual bool WritesOutput => true;
+
     public virtual string[] Validate()
     {
         var errors = new List<string>();
@@ -23,7 +26,7 @@ public abstract class BaseOption : ITaskOption
     {
         var errors = new List<string>();
 
-        if (string.IsNullOrWhiteSpace(OutputPath))
+        if (WritesOutput && string.IsNullOrWhiteSpace(OutputPath))
         {
             errors.Add("Output path cannot be empty");
         }

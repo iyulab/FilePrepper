@@ -1,5 +1,6 @@
 using FilePrepper.Utils;
 using System.Data;
+using System.Text.RegularExpressions;
 
 namespace FilePrepper.Tasks.ColumnInteraction;
 
@@ -9,40 +10,30 @@ public class ColumnInteractionTask : BaseTask<ColumnInteractionOption>
     {
     }
 
-    protected override async Task<List<Dictionary<string, string>>> ProcessRecordsAsync(
-        List<Dictionary<string, string>> records)
+    protected override bool WorksRowByRow => true;
+
+    protected override RowWork PlanRows(IReadOnlyList<string> headers, IEnumerable<Dictionary<string, string>> rows)
     {
-        // 헤더 검증
-        var headers = records.FirstOrDefault()?.Keys.ToList() ?? new List<string>();
-        if (headers.Contains(Options.OutputColumn))
+        if (headers.Contains(Options.OutputColumn, StringComparer.Ordinal))
         {
             throw new ValidationException($"Output column already exists: {Options.OutputColumn}",
                 ValidationExceptionErrorCode.General);
         }
 
-        // 컬럼 연산 수행
-        await Task.Run(() =>
+        return new RowWork([.. headers, Options.OutputColumn], record =>
         {
-            foreach (var record in records)
+            try
             {
-                try
-                {
-                    record[Options.OutputColumn] = ProcessRecord(record);
-                }
-                catch (ValidationException) when (Options.IgnoreErrors)
-                {
-                    _logger.LogWarning("Error processing row");
-                    record[Options.OutputColumn] = Options.DefaultValue ?? string.Empty;
-                }
-                catch (Exception ex) when (Options.IgnoreErrors)
-                {
-                    _logger.LogWarning("Error processing row: {Error}", ex.Message);
-                    record[Options.OutputColumn] = Options.DefaultValue ?? string.Empty;
-                }
+                record[Options.OutputColumn] = ProcessRecord(record);
             }
-        });
+            catch (Exception ex) when (Options.IgnoreErrors)
+            {
+                _logger.LogWarning("Error processing row: {Error}", ex.Message);
+                record[Options.OutputColumn] = Options.DefaultValue ?? string.Empty;
+            }
 
-        return records;
+            return record;
+        });
     }
 
     private string ProcessRecord(Dictionary<string, string> record)
@@ -92,12 +83,12 @@ public class ColumnInteractionTask : BaseTask<ColumnInteractionOption>
                 ValidationExceptionErrorCode.General);
         }
 
-        string expression = Options.CustomExpression;
-        for (int i = 0; i < values.Length; i++)
-        {
-            values[i] = GetValidNumericValue(values[i]);
-            expression = expression.Replace($"${i + 1}", values[i]);
-        }
+        var numbers = values.Select(GetValidNumericValue).ToList();
+        var expression = Regex.Replace(Options.CustomExpression, @"\$([0-9]+)", name =>
+            int.TryParse(name.Groups[1].Value, out var position) && position >= 1 && position <= numbers.Count
+                ? numbers[position - 1]
+                : throw new ValidationException($"The expression names {name.Value}, and there are {numbers.Count} source column(s)",
+                    ValidationExceptionErrorCode.General));
 
         try
         {

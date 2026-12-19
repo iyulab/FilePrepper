@@ -67,8 +67,43 @@ public class PipelineTransformationsTests
             })
             .ReplaceValues(["Grade"], new Dictionary<string, string> { ["99"] = "", ["N/A"] = "99" });
 
-        result.GetColumn("Grade").Should().Equal("", "99.0", "199", "99");   // a replaced cell is not looked at again
+        result.GetColumn("Grade").Should().Equal("", "", "199", "99");   // a replaced cell is not looked at again
         result.GetColumn("Other").Should().Equal("99", "1", "2", "N/A");
+    }
+
+    [Theory]
+    [InlineData("99", "")]
+    [InlineData("99.0", "")]
+    [InlineData("99.00", "")]
+    [InlineData("9.9e1", "")]
+    [InlineData(" 99 ", "")]
+    [InlineData("99.5", "99.5")]
+    [InlineData("-99", "-99")]
+    [InlineData("099", "099")]      // a leading zero makes it a code
+    [InlineData("99 years", "99 years")]
+    [InlineData("", "")]
+    public void ReplaceValues_FindsANumberHoweverItIsSpelled(string cell, string expected)
+    {
+        Column(cell).ReplaceValues(["V"], new Dictionary<string, string> { ["99"] = "" }).GetColumn("V").Should().Equal(expected);
+    }
+
+    [Fact]
+    public void ReplaceValues_PrefersTheSpellingThatIsListed_AndReadsACodeWithALeadingZeroAsText()
+    {
+        Column("99", "99.0", "99.00").ReplaceValues(["V"], new Dictionary<string, string> { ["99"] = "a", ["99.0"] = "99.0" })
+            .GetColumn("V").Should().Equal("a", "99.0", "a");
+        Column("007", "7", "7.0").ReplaceValues(["V"], new Dictionary<string, string> { ["007"] = "x" })
+            .GetColumn("V").Should().Equal("x", "7", "7.0");
+    }
+
+    [Fact]
+    public void ReplaceValues_KeepsApartNumbersThatOnlyADoubleTakesForOne()
+    {
+        Column("12345678901234567", "12345678901234568", "12345678901234567.0")
+            .ReplaceValues(["V"], new Dictionary<string, string> { ["12345678901234567"] = "" })
+            .GetColumn("V").Should().Equal("", "12345678901234568", "");
+        Column("0", "1e-30", "1e300").ReplaceValues(["V"], new Dictionary<string, string> { ["0"] = "" })
+            .GetColumn("V").Should().Equal("", "1e-30", "1e300");
     }
 
     [Fact]

@@ -63,7 +63,8 @@ public abstract class BaseTask<TOption> : ITask
             var records = ReadsRowsOnce(context.InputPath)
                 ? await ReadAndProcessRowsOnceAsync(context.InputPath)
                 : await ReadAndProcessWholeAsync(context);
-            await PostProcessAndWriteAsync(records, context);
+            if (!OnlyReports)
+                await PostProcessAndWriteAsync(records, context);
             return true;
         }
         catch (Exception ex) when (Options.IgnoreErrors)
@@ -74,6 +75,8 @@ public abstract class BaseTask<TOption> : ITask
         // Any other exception reaches the caller as it is, with its own stack: the task used to log it here (with the stack)
         // and rethrow it with `throw ex`, which restarted the stack, and the caller logged it again.
     }
+
+    private bool OnlyReports => Options is BaseOption { WritesOutput: false };
 
     protected virtual bool ValidateTask(TaskContext context, out string[] errors)
     {
@@ -158,6 +161,8 @@ public abstract class BaseTask<TOption> : ITask
 
         var records = rows.Select(cells => Record(headers, cells));
         var work = PlanRows(headers, records);
+        if (OnlyReports)
+            return true;
         if (work.Headers.Count == 0)
             throw NoColumnsLeft(rows.Count());
 
@@ -438,6 +443,15 @@ public abstract class BaseTask<TOption> : ITask
     protected virtual IEnumerable<string> GetRequiredColumns() =>
         Options is BaseColumnOption columnOption ? columnOption.TargetColumns : Array.Empty<string>();
 
+    /// <summary>
+    /// True for a task whose columns are a plain list of names: an entry of it may be a pattern (<see cref="ColumnSelector"/>), and the task
+    /// reads the list with <see cref="ColumnsNamed"/>. In any other task a pattern is a name like any other, and is not found.
+    /// </summary>
+    protected virtual bool TakesColumnPatterns => false;
+
+    /// <summary>The columns of the input that the names and patterns of a list reach; for use once the input was read.</summary>
+    protected IReadOnlyList<string> ColumnsNamed(IEnumerable<string>? entries) => ColumnSelector.Select(entries ?? [], _originalHeaders);
+
     private string[] MissingRequiredColumns(TaskContext context)
     {
         var required = GetRequiredColumns()
@@ -448,12 +462,16 @@ public abstract class BaseTask<TOption> : ITask
             return [];
 
         var headers = ColumnsOf(context.InputPath);
-        var missing = required.Where(column => !headers.Contains(column, StringComparer.Ordinal)).ToList();
+        var missing = TakesColumnPatterns
+            ? ColumnSelector.Unmatched(required, headers)
+            : [.. required.Where(column => !headers.Contains(column, StringComparer.Ordinal))];
         if (missing.Count == 0)
             return [];
 
         var shown = string.Join(", ", headers.Take(20)) + (headers.Count > 20 ? $", ... ({headers.Count} in all)" : string.Empty);
-        return [.. missing.Select(column => $"Column '{column}' not found in the input file (columns: {shown})")];
+        return [.. missing.Select(column => TakesColumnPatterns && ColumnSelector.IsPattern(column)
+            ? $"No column of the input file matches '{column}' (columns: {shown})"
+            : $"Column '{column}' not found in the input file (columns: {shown})")];
     }
 
     private IReadOnlyList<string> ColumnsOf(string path)
@@ -478,12 +496,18 @@ public abstract class BaseTask<TOption> : ITask
     /// For a task that tolerates names that are not columns of the input: log the ones that matched nothing, so a mistyped
     /// name is not a silent no-op. Call it from <c>ProcessRecordsAsync</c>, before the task changes <c>_originalHeaders</c>.
     /// </summary>
-    protected void WarnOfNamesNotInTheInput(IEnumerable<string> names, string consequence)
+    /// <param name="names">The names the task was given.</param>
+    /// <param name="consequence">What follows for a name that matched nothing.</param>
+    /// <param name="foundOtherwise">Columns the task acts on that were not named but found by what they hold.</param>
+    protected void WarnOfNamesNotInTheInput(IEnumerable<string> names, string consequence, IEnumerable<string>? foundOtherwise = null)
     {
         var named = names.Distinct(StringComparer.Ordinal).ToList();
-        var absent = named.Where(name => !_originalHeaders.Contains(name, StringComparer.Ordinal)).ToList();
+        var absent = TakesColumnPatterns
+            ? ColumnSelector.Unmatched(named, _originalHeaders)
+            : [.. named.Where(name => !_originalHeaders.Contains(name, StringComparer.Ordinal))];
         NamedColumns = new NamedColumnsOutcome(_originalHeaders.Count,
-            [.. named.Where(name => _originalHeaders.Contains(name, StringComparer.Ordinal))], absent);
+            [.. (TakesColumnPatterns ? ColumnsNamed(named) : named.Where(name => _originalHeaders.Contains(name, StringComparer.Ordinal)))
+                .Union(foundOtherwise ?? [], StringComparer.Ordinal)], absent);
         if (absent.Count > 0)
         {
             _logger.LogWarning("Not a column of the input: {Names} ({Consequence}). Columns: {Columns}",
