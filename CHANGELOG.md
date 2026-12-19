@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`remove-columns --where` removes columns by what they hold**: `--where "missing>0.5"` (the share of empty cells), `"distinct<=1"` (how many
+  different values, an empty cell being one). Several conditions must all hold; columns named with `--columns` are removed beside them.
+- `remove-columns --report-only` says which columns would go and why, and `--json` (here and on `remove-constants`) gives the report to a program:
+  each column with its reason, its number of values and its share of empty cells.
 - **Columns can be named by pattern**: `*_delta`, `sensor_0?`. Every option that is a plain list of columns takes them beside names - `remove-columns`,
   `reorder-columns`, `normalize`, `one-hot-encoding`, `stats`, `window`, `clean`, `drop-duplicates`, and the same lists of the tasks' options in code.
   A pattern that reaches no column is refused like a mistyped name. The other commands do not read patterns and refuse one as a name that is not
@@ -18,6 +22,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking: `remove-constants --report-only` writes no file.** It asked for an `--output` and wrote a copy of the input there; it now needs none, and
+  writes none when one is given. `--output` is still required otherwise.
+- `remove-constants` reads a delimited file a row at a time instead of holding it.
 - **Breaking: `aggregate` takes the functions `window` takes, from one table.** `Median`, `Std`, `Var`, `First` and `Last` join `Sum`, `Count`, `Min` and `Max`, and the mean is named `Mean` - `Average` (and `avg`) are still read on the command line. `First` and `Last` give the first and the last cell of a group that holds something, as it is written - a name or a date as much as a number - in the file's order, or in the order of the column `--order-by` names (`AggregateOption.OrderByColumn`: numbers, dates or text, rows with an empty cell last). A group's `Std` and `Var` are a sample's (n - 1, and 0 for one value), as in the grouped pipeline; a window's stay the population's. To move: in code, `AggregateFunction` is gone - use `AggregationMethod` (`FilePrepper.Tasks.WindowOps`), `Average` becoming `Mean`; with `--append-to-source`, a column named through `{function}` for an average is now `…Mean…` where it was `…Average…`. The grouped pipeline's `First` and `Last` give the cell as written too (a number was reformatted, and a cell that is not a number was passed over).
 - `window --method` reads a function's name the same way (`average` is `mean`), and its message for an unknown name lists the functions.
 

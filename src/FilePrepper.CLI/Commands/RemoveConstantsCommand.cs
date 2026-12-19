@@ -2,6 +2,7 @@ using System.CommandLine;
 using FilePrepper.Tasks;
 using FilePrepper.Tasks.RemoveConstants;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Spectre.Console;
 
 namespace FilePrepper.CLI.Commands;
@@ -9,30 +10,25 @@ namespace FilePrepper.CLI.Commands;
 public class RemoveConstantsCommand : BaseCommand
 {
     private readonly Option<string> _inputOption;
-    private readonly Option<string> _outputOption;
+    private readonly Option<string?> _outputOption;
     private readonly Option<double> _thresholdOption;
-    private readonly Option<bool> _reportOnlyOption;
+    private readonly ColumnReportOptions _report;
 
     public RemoveConstantsCommand(ILoggerFactory loggerFactory)
         : base("remove-constants", "Remove constant or low-variety columns from the input file", loggerFactory)
     {
         _inputOption = new Option<string>("--input", new[] { "-i" }) { Description = "Input file path", Required = true };
-        _outputOption = new Option<string>("--output", new[] { "-o" }) { Description = "Output file path", Required = true };
+        _outputOption = ColumnReportOptions.Output();
         _thresholdOption = new Option<double>("--threshold", new[] { "-t" })
         {
             Description = "Remove columns whose distinct values / rows is at or below this (0.0 = exact constants only, 0.01 = at most 1% distinct values)",
             DefaultValueFactory = _ => 0.0
         };
-        _reportOnlyOption = new Option<bool>("--report-only")
-        {
-            Description = "Only report constant columns without removing them",
-            DefaultValueFactory = _ => false
-        };
 
         Add(_inputOption);
         Add(_outputOption);
         Add(_thresholdOption);
-        Add(_reportOnlyOption);
+        _report = new ColumnReportOptions(this, _outputOption);
 
         this.SetAction(async (parseResult) =>
         {
@@ -41,9 +37,10 @@ public class RemoveConstantsCommand : BaseCommand
 
             return await ExecuteAsync(
                 parseResult.GetValue(_inputOption)!,
-                parseResult.GetValue(_outputOption)!,
+                parseResult.GetValue(_outputOption) ?? string.Empty,
                 parseResult.GetValue(_thresholdOption),
-                parseResult.GetValue(_reportOnlyOption),
+                parseResult.GetValue(_report.ReportOnly),
+                _report.WantsJson(parseResult),
                 parseResult.GetValue(CommonOptions.HasHeader),
                 parseResult.GetValue(CommonOptions.IgnoreErrors),
                 parseResult.GetValue(CommonOptions.Verbose),
@@ -53,7 +50,7 @@ public class RemoveConstantsCommand : BaseCommand
     }
 
     private async Task<int> ExecuteAsync(string inputPath, string outputPath, double threshold,
-        bool reportOnly, bool hasHeader, bool ignoreErrors, bool verbose, string encoding, int skipRows)
+        bool reportOnly, bool json, bool hasHeader, bool ignoreErrors, bool verbose, string encoding, int skipRows)
     {
         try
         {
@@ -68,6 +65,19 @@ public class RemoveConstantsCommand : BaseCommand
                 Encoding = encoding,
                 SkipRows = skipRows
             };
+
+            if (json)
+            {
+                var reporting = new RemoveConstantsTask(NullLogger<RemoveConstantsTask>.Instance);
+                if (!await reporting.ExecuteAsync(new TaskContext(options)))
+                {
+                    DisplayError("Failed to analyze the columns");
+                    return ExitCodes.Error;
+                }
+
+                ColumnReportOptions.WriteJson(reporting.Report!, []);
+                return ExitCodes.Success;
+            }
 
             return await RunWithStatusAsync("Analyzing columns...", async ctx =>
                 {

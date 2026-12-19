@@ -245,12 +245,14 @@ Remove constant or low-variety columns from the input file
 
 ```bash
 fileprepper remove-constants --input <input> --output <output> [options]
+fileprepper remove-constants --input <input> --report-only [--json]
 ```
 
 | Option | Description |
 |--------|-------------|
 | `-t`, `--threshold` `<threshold>` | Remove columns whose distinct values / rows is at or below this (0.0 = exact constants only, 0.01 = at most 1% distinct values) [default: 0] |
-| `--report-only` | Only report constant columns without removing them |
+| `--report-only` | Say which columns would be removed and why, and write no file |
+| `--json` | With --report-only: write the report as JSON |
 
 #### clean
 
@@ -287,12 +289,30 @@ Remove specified columns from the input file
 
 ```bash
 fileprepper remove-columns --input <input> --output <output> --columns <columns> [options]
+fileprepper remove-columns --input <input> --output <output> --where "missing>0.5"
+fileprepper remove-columns --input <input> --where "missing>0.5" --report-only [--json]
 ```
 
 | Option | Description |
 |--------|-------------|
-| `-c`, `--columns` `<columns>` | Columns to remove, by name or pattern (*_delta) (required) |
+| `-c`, `--columns` `<columns>` | Columns to remove, by name or pattern (*_delta); required unless --where is given |
+| `--where` `<where>` | Remove the columns that meet every condition on what they hold: missing (share of empty cells) or distinct (number of values), e.g. missing>0.5 |
 | `--ignore-missing` | Skip a name that is not a column of the input, with a warning, instead of failing |
+
+`--where` takes `missing` (the share of the rows whose cell is empty or only white space, from 0 to 1; a text such as `NA` is a value) and `distinct` (how many different texts, an empty cell being one) with `>`, `>=`, `<`, `<=` or `=`. Several conditions (`"missing>0.5,distinct<=3"`) must all hold; `--columns` beside them adds its own columns. Quote a condition: `<` and `>` redirect in a shell.
+
+`--report-only` gives the columns with the reason for each (`named`, or the conditions). As JSON (ASCII, other characters as `\uXXXX`), here and for `remove-constants` (`constant`, `low-variety`):
+
+```json
+{
+  "rows": 4,
+  "inputColumnCount": 5,
+  "columns": [
+    { "column": "gone", "reason": "missing>0.5", "distinct": 3, "missing": 0.75 }
+  ],
+  "notInTheInput": []
+}
+```
 
 #### rename-columns
 

@@ -1,3 +1,4 @@
+using FilePrepper.Utils;
 using Microsoft.Extensions.Logging;
 
 namespace FilePrepper.Tasks.RemoveConstants;
@@ -28,86 +29,49 @@ public class RemoveConstantsTask : BaseTask<RemoveConstantsOption>
     }
 
     /// <summary>
-    /// The columns the last run found constant or low-variety, in file order: what a report-only run is for. The log says the same,
-    /// but a log is what <c>--quiet</c> turns off, and a report-only run that reports nothing has done nothing.
+    /// The columns the last run found constant or low-variety, in file order, and why. The log says the same, but a log is what
+    /// <c>--quiet</c> turns off, and a report-only run that reports nothing has done nothing.
     /// </summary>
-    public IReadOnlyList<string> FoundColumns { get; private set; } = [];
+    public ColumnReport? Report { get; private set; }
 
-    protected override Task<List<Dictionary<string, string>>> ProcessRecordsAsync(
-        List<Dictionary<string, string>> records)
+    /// <summary>The names of the columns the last run found.</summary>
+    public IReadOnlyList<string> FoundColumns => [.. (Report?.Columns ?? []).Select(found => found.Column)];
+
+    protected override bool WorksRowByRow => true;
+
+    protected override RowWork PlanRows(IReadOnlyList<string> headers, IEnumerable<Dictionary<string, string>> rows)
     {
-        if (records.Count == 0)
-        {
+        // Whether there is more than one value is settled by the second; only a share of the rows, or a report, needs them counted.
+        var facts = ColumnFacts.Of(headers, rows, Options.UniqueRatioThreshold > 0 || Options.ReportOnly ? int.MaxValue : 2);
+        var read = facts.Count == 0 ? 0 : facts[0].Rows;
+        if (read == 0)
             _logger.LogWarning("No records to process");
-            return Task.FromResult(records);
-        }
 
-        var headers = _originalHeaders.ToList();
-        var columnsToRemove = new List<string>();
-
-        foreach (var header in headers)
+        var found = facts
+            .Where(column => read > 0 && (column.Distinct <= 1 || (double)column.Distinct / read <= Options.UniqueRatioThreshold))
+            .Select(column => new ColumnFinding(column.Column, column.Distinct <= 1 ? "constant" : "low-variety", column.Distinct, column.Missing))
+            .ToList();
+        Report = new ColumnReport(read, headers.Count, found);
+        foreach (var column in found)
         {
-            var uniqueValues = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var record in records)
-            {
-                if (record.TryGetValue(header, out var value))
-                {
-                    uniqueValues.Add(value);
-                }
-            }
-
-            var uniqueCount = uniqueValues.Count;
-            var uniqueRatio = (double)uniqueCount / records.Count;
-            var isConstant = uniqueCount <= 1;
-            var isLowVariety = Options.UniqueRatioThreshold > 0 && uniqueRatio <= Options.UniqueRatioThreshold;
-
-            if (isConstant || isLowVariety)
-            {
-                var reason = isConstant ? "constant" : $"low-variety (unique ratio: {uniqueRatio:P2})";
-                _logger.LogInformation("Column '{Column}' is {Reason} ({UniqueCount} unique value(s))",
-                    header, reason, uniqueCount);
-                columnsToRemove.Add(header);
-            }
+            _logger.LogInformation("Column '{Column}' is {Reason} ({UniqueCount} unique value(s) in {Rows} row(s))",
+                column.Column, column.Reason, column.Distinct, read);
         }
 
-        if (columnsToRemove.Count == 0)
-        {
-            _logger.LogInformation("No constant columns found");
-            return Task.FromResult(records);
-        }
+        _logger.LogInformation("Found {Count} constant/low-variety column(s)", found.Count);
 
-        FoundColumns = columnsToRemove;
-        _logger.LogInformation("Found {Count} constant/low-variety column(s): {Columns}",
-            columnsToRemove.Count, string.Join(", ", columnsToRemove));
-
-        if (Options.ReportOnly)
-        {
-            _logger.LogInformation("Report-only mode: columns will not be removed");
-            return Task.FromResult(records);
-        }
-
-        if (columnsToRemove.Count == headers.Count)
+        if (!Options.ReportOnly && found.Count > 0 && found.Count == headers.Count)
         {
             throw new InvalidOperationException(
                 $"All {headers.Count} column(s) are constant or low-variety, so removing them would leave an empty table " +
-                $"({records.Count} row(s) read). Use --report-only to list the columns, or lower the threshold.");
+                $"({read} row(s) read). Use --report-only to list the columns, or lower the threshold.");
         }
 
-        // Remove columns from headers and records
-        foreach (var col in columnsToRemove)
+        return new RowWork([.. headers.Except(found.Select(column => column.Column))], record =>
         {
-            _originalHeaders.Remove(col);
-        }
-
-        foreach (var record in records)
-        {
-            foreach (var col in columnsToRemove)
-            {
-                record.Remove(col);
-            }
-        }
-
-        _logger.LogInformation("Removed {Count} column(s)", columnsToRemove.Count);
-        return Task.FromResult(records);
+            foreach (var column in found)
+                record.Remove(column.Column);
+            return record;
+        });
     }
 }
