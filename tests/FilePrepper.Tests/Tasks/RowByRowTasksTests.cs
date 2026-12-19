@@ -29,58 +29,84 @@ public sealed class RowByRowTasksTests : IDisposable
     {
         "filter" => new FilterRowsTask(NullLogger<FilterRowsTask>.Instance).ExecuteAsync(new TaskContext(new FilterRowsOption
         {
-            InputPath = input, OutputPath = output,
+            InputPath = input,
+            OutputPath = output,
             Conditions = [new FilterCondition { ColumnName = "a", Operator = FilterOperator.GreaterThan, Value = "1" }],
         })),
         "expression" => new ExpressionTask(NullLogger<ExpressionTask>.Instance).ExecuteAsync(new TaskContext(new ExpressionOption
         {
-            InputPath = input, OutputPath = output,
+            InputPath = input,
+            OutputPath = output,
             Expressions = [new ColumnExpression { OutputColumnName = "twice", Expression = "a*2" }],
         })),
         "conditional" => new ConditionalTask(NullLogger<ConditionalTask>.Instance).ExecuteAsync(new TaskContext(new ConditionalOption
         {
-            InputPath = input, OutputPath = output, OutputColumn = "big", Conditions = ["a > 1 : yes"], ElseValue = "no",
+            InputPath = input,
+            OutputPath = output,
+            OutputColumn = "big",
+            Conditions = ["a > 1 : yes"],
+            ElseValue = "no",
         })),
         "add" => new AddColumnsTask(NullLogger<AddColumnsTask>.Instance).ExecuteAsync(new TaskContext(new AddColumnsOption
         {
-            InputPath = input, OutputPath = output, NewColumns = new() { ["n"] = "7" },
+            InputPath = input,
+            OutputPath = output,
+            NewColumns = new() { ["n"] = "7" },
         })),
         "remove" => new RemoveColumnsTask(NullLogger<RemoveColumnsTask>.Instance).ExecuteAsync(new TaskContext(new RemoveColumnsOption
         {
-            InputPath = input, OutputPath = output, RemoveColumns = ["a"],
+            InputPath = input,
+            OutputPath = output,
+            RemoveColumns = ["a"],
         })),
         "rename" => Rename(input, output, new() { ["a"] = "k", ["k"] = "a" }),
         "reorder" => new ReorderColumnsTask(NullLogger<ReorderColumnsTask>.Instance).ExecuteAsync(new TaskContext(new ReorderColumnsOption
         {
-            InputPath = input, OutputPath = output, Order = ["k"],
+            InputPath = input,
+            OutputPath = output,
+            Order = ["k"],
         })),
         "replace" => new ValueReplaceTask(NullLogger<ValueReplaceTask>.Instance).ExecuteAsync(new TaskContext(new ValueReplaceOption
         {
-            InputPath = input, OutputPath = output, TargetColumns = ["k"],
+            InputPath = input,
+            OutputPath = output,
+            TargetColumns = ["k"],
             ReplaceMethods = [new() { ColumnName = "k", Replacements = new() { ["x"] = "z" } }],
         })),
         "convert" => new DataTypeConvertTask(NullLogger<DataTypeConvertTask>.Instance).ExecuteAsync(new TaskContext(new DataTypeConvertOption
         {
-            InputPath = input, OutputPath = output, Conversions = [new() { ColumnName = "a", TargetType = DataType.Decimal }],
+            InputPath = input,
+            OutputPath = output,
+            Conversions = [new() { ColumnName = "a", TargetType = DataType.Decimal }],
         })),
         "clean" => new CSVCleanerTask(NullLogger<CSVCleanerTask>.Instance).ExecuteAsync(new TaskContext(new CSVCleanerOption
         {
-            InputPath = input, OutputPath = output, TargetColumns = ["a"],
+            InputPath = input,
+            OutputPath = output,
+            TargetColumns = ["a"],
         })),
         "upper" => new StringTask(NullLogger<StringTask>.Instance).ExecuteAsync(new TaskContext(new StringOption
         {
-            InputPath = input, OutputPath = output, Mode = StringMode.Upper, Column = "k", OutputColumn = "K",
+            InputPath = input,
+            OutputPath = output,
+            Mode = StringMode.Upper,
+            Column = "k",
+            OutputColumn = "K",
         })),
         _ => new OneHotEncodingTask(NullLogger<OneHotEncodingTask>.Instance).ExecuteAsync(new TaskContext(new OneHotEncodingOption
         {
-            InputPath = input, OutputPath = output, TargetColumns = ["k"],
+            InputPath = input,
+            OutputPath = output,
+            TargetColumns = ["k"],
         })),
     };
 
     private static Task<bool> Rename(string input, string output, Dictionary<string, string> names) =>
         new RenameColumnsTask(NullLogger<RenameColumnsTask>.Instance).ExecuteAsync(new TaskContext(new RenameColumnsOption
         {
-            InputPath = input, OutputPath = output, RenameMap = names,
+            InputPath = input,
+            OutputPath = output,
+            RenameMap = names,
         }));
 
     [Theory]

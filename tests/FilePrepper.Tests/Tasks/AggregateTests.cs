@@ -1,4 +1,5 @@
 ﻿using FilePrepper.Tasks.Aggregate;
+using FilePrepper.Tasks.WindowOps;
 using FilePrepper.Tasks;
 
 namespace FilePrepper.Tests.Tasks;
@@ -30,7 +31,7 @@ public class AggregateTests : TaskBaseTest<AggregateTask>
             {
                 new() {
                     ColumnName = "Sales",
-                    Function = AggregateFunction.Sum
+                    Function = AggregationMethod.Sum
                 }
             },
             AppendToSource = true,
@@ -64,7 +65,7 @@ public class AggregateTests : TaskBaseTest<AggregateTask>
             {
                 new() {
                     ColumnName = "Sales",
-                    Function = AggregateFunction.Average
+                    Function = AggregationMethod.Mean
                 }
             },
             AppendToSource = true,
@@ -96,7 +97,7 @@ public class AggregateTests : TaskBaseTest<AggregateTask>
             {
                 new() {
                     ColumnName = "Sales",
-                    Function = AggregateFunction.Sum
+                    Function = AggregationMethod.Sum
                 }
             },
             AppendToSource = true,
@@ -123,11 +124,11 @@ public class AggregateTests : TaskBaseTest<AggregateTask>
             {
                 new() {
                     ColumnName = "Sales",
-                    Function = AggregateFunction.Sum
+                    Function = AggregationMethod.Sum
                 },
                 new() {
                     ColumnName = "Sales",
-                    Function = AggregateFunction.Average
+                    Function = AggregationMethod.Mean
                 }
             },
             AppendToSource = true,
@@ -144,7 +145,7 @@ public class AggregateTests : TaskBaseTest<AggregateTask>
         Assert.True(result);
         string[] lines = File.ReadAllLines(_testOutputPath);
         Assert.Contains("Sales_Sum_by_Region", lines[0]);
-        Assert.Contains("Sales_Average_by_Region", lines[0]);
+        Assert.Contains("Sales_Mean_by_Region", lines[0]);
         Assert.Equal(6, lines.Length);
     }
 
@@ -168,11 +169,11 @@ public class AggregateTests : TaskBaseTest<AggregateTask>
             {
                 new() {
                     ColumnName = "Sales",
-                    Function = AggregateFunction.Sum
+                    Function = AggregationMethod.Sum
                 },
                 new() {
                     ColumnName = "Rating",
-                    Function = AggregateFunction.Average
+                    Function = AggregationMethod.Mean
                 }
             },
             AppendToSource = true,
@@ -189,7 +190,7 @@ public class AggregateTests : TaskBaseTest<AggregateTask>
         Assert.True(result);
         string[] lines = File.ReadAllLines(_testOutputPath);
         Assert.Contains("Sales_Sum_by_Region_Category", lines[0]);
-        Assert.Contains("Rating_Average_by_Region_Category", lines[0]);
+        Assert.Contains("Rating_Mean_by_Region_Category", lines[0]);
 
         // Cleanup
         File.Delete(mixedDataPath);
@@ -215,7 +216,7 @@ public class AggregateTests : TaskBaseTest<AggregateTask>
             {
                 new() {
                     ColumnName = "Sales",
-                    Function = AggregateFunction.Sum
+                    Function = AggregationMethod.Sum
                 }
             },
             AppendToSource = true,

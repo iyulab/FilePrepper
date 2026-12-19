@@ -32,4 +32,24 @@ public class AggregateCommandTests : CommandTestBase
         (await AnswerAsync("space", "-a", "v:Max:top", "v:Count:n")).Should().Be(expected);
         (await AnswerAsync("repeat", "-a", "v:Max:top", "-a", "v:Count:n")).Should().Be(expected);
     }
+
+    [Fact]
+    public async Task The_command_takes_the_functions_of_a_window_and_average_as_the_mean()
+    {
+        (await AnswerAsync("names", "-a", "v:average:m,v:median:mid,v:last:l")).Should().Be("g,m,mid,l\na,2,2,3\nb,,,\n");
+    }
+
+    [Fact]
+    public async Task Order_by_says_which_row_is_the_last()
+    {
+        var input = GetTempPath("aggregate-order-in.csv");
+        await File.WriteAllTextAsync(input, "g,day,status\na,2026-03-01,closed\na,2026-01-01,open\n");
+        var output = GetTempPath("aggregate-order-out.csv");
+        var command = CommandFactory.CreateAllCommands(LoggerFactory).Single(c => c.Name == "aggregate");
+
+        var exit = await RunCommandAsync(command, ["--input", input, "--output", output, "--group-by", "g", "-a", "status:Last:latest", "--order-by", "day"]);
+
+        exit.Should().Be(0);
+        (await File.ReadAllTextAsync(output)).ReplaceLineEndings("\n").Should().Be("g,latest\na,closed\n");
+    }
 }

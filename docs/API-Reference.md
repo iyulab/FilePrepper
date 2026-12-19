@@ -553,25 +553,26 @@ var options = new AggregateOption
     InputPath = "sales.csv",
     OutputPath = "summary.csv",
     GroupByColumns = new[] { "Region", "Category" },
-    Aggregations = new List<AggregationColumn>
+    AggregateColumns = new List<AggregateColumn>
     {
         new()
         {
-            SourceColumn = "Sales",
-            Function = AggregateFunction.Sum,
-            OutputColumn = "TotalSales"
+            ColumnName = "Sales",
+            Function = AggregationMethod.Sum,
+            OutputColumnName = "TotalSales"
         },
         new()
         {
-            SourceColumn = "Quantity",
-            Function = AggregateFunction.Average,
-            OutputColumn = "AvgQuantity"
+            ColumnName = "OrderDate",
+            Function = AggregationMethod.Last,
+            OutputColumnName = "LastOrder"
         }
-    }
+    },
+    OrderByColumn = "OrderDate"   // which row of a group is its first and last; the file's order without it
 };
 ```
 
-**AggregateFunction:** Sum, Average, Count, Min, Max
+**AggregationMethod** (`FilePrepper.Tasks.WindowOps`, the functions `window` takes too): Mean, Min, Max, Sum, Count, Std, Var, Median, First, Last. `Aggregations.Compute` is the one place each is computed; a group's Std and Var are a sample's (n - 1), a window's are the population's (n).
 
 #### BasicStatisticsTask
 

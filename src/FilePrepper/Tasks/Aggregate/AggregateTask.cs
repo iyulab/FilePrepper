@@ -1,4 +1,6 @@
-﻿namespace FilePrepper.Tasks.Aggregate;
+﻿using FilePrepper.Tasks.WindowOps;
+
+namespace FilePrepper.Tasks.Aggregate;
 
 public class AggregateTask : BaseTask<AggregateOption>
 {
@@ -7,7 +9,7 @@ public class AggregateTask : BaseTask<AggregateOption>
     }
 
     /// <summary>
-    /// The aggregates need running values per group and no row twice. Appending them to the source does: each row is written with
+    /// The aggregates need what <see cref="Kept"/> holds per group and no row twice. Appending them to the source does: each row is written with
     /// the values of its whole group.
     /// </summary>
     protected override bool CanReadRowsOnce => !Options.AppendToSource;
@@ -17,6 +19,7 @@ public class AggregateTask : BaseTask<AggregateOption>
         var groups = new Groups(Options);
         var keyPositions = groups.KeyColumns.Select(rows.PositionOf).ToArray();
         var valuePositions = groups.ValueColumns.Select(rows.PositionOf).ToArray();
+        var orderPosition = groups.OrderColumn is { } order ? rows.PositionOf(order) : -1;
         var key = new string[keyPositions.Length];
         var cells = new string[valuePositions.Length];
         while (rows.Read())
@@ -25,7 +28,7 @@ public class AggregateTask : BaseTask<AggregateOption>
                 key[i] = rows.Cell(keyPositions[i]);
             for (var i = 0; i < cells.Length; i++)
                 cells[i] = rows.Cell(valuePositions[i]);
-            groups.Add(key, cells);
+            groups.Add(key, cells, orderPosition < 0 ? null : rows.Cell(orderPosition));
         }
 
         WarnOfCellsLeftOut(groups);
@@ -45,7 +48,7 @@ public class AggregateTask : BaseTask<AggregateOption>
                 key[i] = records[r][groups.KeyColumns[i]];
             for (var i = 0; i < cells.Length; i++)
                 cells[i] = records[r][groups.ValueColumns[i]];
-            var group = groups.Add(key, cells);
+            var group = groups.Add(key, cells, groups.OrderColumn is { } order ? records[r][order] : null);
             if (Options.AppendToSource)
                 groupOf[r] = group;
         }
@@ -73,8 +76,8 @@ public class AggregateTask : BaseTask<AggregateOption>
         foreach (var aggregate in Options.AggregateColumns)
         {
             // With no values a function other than a count has nothing to give and leaves the cell empty.
-            if (group.Values[groups.PositionOf(aggregate.ColumnName)].ValueOf(aggregate.Function) is { } value)
-                result[GetAggregateColumnName(aggregate)] = NumberText.Format(value);
+            if (groups.ValueOf(group, aggregate) is { } value)
+                result[GetAggregateColumnName(aggregate)] = value;
         }
 
         return result;
@@ -103,19 +106,34 @@ public class AggregateTask : BaseTask<AggregateOption>
 
         private readonly Dictionary<string, Group> _byKey = new(StringComparer.Ordinal);
         private readonly bool[] _readsNumbers;
+        private readonly bool[] _keepsNumbers;
+        private readonly bool[] _keepsEnds;
+        private readonly RowOrder? _order;
 
         public Groups(AggregateOption options)
         {
             KeyColumns = options.GroupByColumns;
             ValueColumns = [.. options.AggregateColumns.Select(aggregate => aggregate.ColumnName).Distinct(StringComparer.Ordinal)];
             LeftOut = new (int, string?)[ValueColumns.Length];
-            // A count is of the cells that hold something — a date or a name counts as much as a number — so a column that is
-            // only counted has no cell to leave out.
-            _readsNumbers = [.. ValueColumns.Select(column => options.AggregateColumns.Any(aggregate =>
-                aggregate.ColumnName == column && aggregate.Function != AggregateFunction.Count))];
+            // A count, a first and a last are of the cells that hold something — a date or a name as much as a number — so a
+            // column that only they read has no cell to leave out.
+            _readsNumbers = Asked(function => function != AggregationMethod.Count && !Aggregations.PicksACell(function));
+            _keepsNumbers = Asked(function => function == AggregationMethod.Median);
+            _keepsEnds = Asked(Aggregations.PicksACell);
+            if (!string.IsNullOrWhiteSpace(options.OrderByColumn) && _keepsEnds.Contains(true))
+            {
+                OrderColumn = options.OrderByColumn;
+                _order = new RowOrder();
+            }
+
+            bool[] Asked(Func<AggregationMethod, bool> which) => [.. ValueColumns.Select(column =>
+                options.AggregateColumns.Any(aggregate => aggregate.ColumnName == column && which(aggregate.Function)))];
         }
 
         public string[] KeyColumns { get; }
+
+        /// <summary>The column that says which row of a group is its first and its last; null for the order of the file.</summary>
+        public string? OrderColumn { get; }
 
         /// <summary>Each aggregated column once, however many functions are asked of it.</summary>
         public string[] ValueColumns { get; }
@@ -125,73 +143,82 @@ public class AggregateTask : BaseTask<AggregateOption>
 
         public List<Group> All { get; } = [];
 
-        public int PositionOf(string column) => Array.IndexOf(ValueColumns, column);
+        /// <summary>The cell of <paramref name="aggregate"/> for a group, once every row has been added.</summary>
+        public string? ValueOf(Group group, AggregateColumn aggregate)
+        {
+            ref readonly var kept = ref group.Values[Array.IndexOf(ValueColumns, aggregate.ColumnName)];
+            return aggregate.Function switch
+            {
+                AggregationMethod.Count => NumberText.Format(kept.Filled),
+                AggregationMethod.First => kept.Ends?.First(_order),
+                AggregationMethod.Last => kept.Ends?.Last(_order),
+                _ when kept.Numbers.Count == 0 => null,
+                AggregationMethod.Median => NumberText.Format(Aggregations.Compute(kept.AllNumbers!, AggregationMethod.Median, sample: true)),
+                _ => NumberText.Format(kept.Numbers.ValueOf(aggregate.Function, sample: true)),
+            };
+        }
 
-        public Group Add(string[] key, string[] cells)
+        /// <summary>Adds a row; <paramref name="orderCell"/> is its cell of <see cref="OrderColumn"/>, null without one.</summary>
+        public Group Add(string[] key, string[] cells, string? orderCell)
         {
             var joined = key.Length == 1 ? key[0] : string.Join(KeySeparator, key);
             if (!_byKey.TryGetValue(joined, out var group))
             {
-                group = new Group([.. key], new RunningValues[cells.Length]);
+                group = new Group([.. key], new Kept[cells.Length]);
                 _byKey.Add(joined, group);
                 All.Add(group);
             }
 
+            // Read for every row, also one with nothing to aggregate: the kind of the order is the column's, not a group's.
+            var position = orderCell is null ? null : _order?.Read(orderCell);
             for (var i = 0; i < cells.Length; i++)
             {
                 if (string.IsNullOrWhiteSpace(cells[i]))
                     continue;
 
-                group.Values[i].Filled++;
+                ref var kept = ref group.Values[i];
+                kept.Filled++;
+                if (_keepsEnds[i])
+                    (kept.Ends ??= new FirstAndLast()).Add(cells[i], position);
                 if (!_readsNumbers[i])
                     continue;
 
                 if (CsvUtils.TryParseNumeric(cells[i], out var value))
-                    group.Values[i].Add(value);
+                {
+                    kept.Numbers.Add(value);
+                    if (_keepsNumbers[i])
+                        (kept.AllNumbers ??= []).Add(value);
+                }
                 else
+                {
                     LeftOut[i] = (LeftOut[i].Count + 1, LeftOut[i].Example ?? cells[i]);
+                }
             }
 
             return group;
         }
     }
 
-    private sealed class Group(string[] key, RunningValues[] values)
+    private sealed class Group(string[] key, Kept[] values)
     {
         public string[] Key { get; } = key;
 
-        public RunningValues[] Values { get; } = values;
+        public Kept[] Values { get; } = values;
     }
 
     /// <summary>What the functions need of one column in one group, kept as the rows go by.</summary>
-    private struct RunningValues
+    private struct Kept
     {
-        private long _numbers;
-        private double _sum;
-        private double _min;
-        private double _max;
-
         /// <summary>The cells that hold something, numbers or not.</summary>
         public long Filled;
 
-        public void Add(double value)
-        {
-            _min = _numbers == 0 ? value : Math.Min(_min, value);
-            _max = _numbers == 0 ? value : Math.Max(_max, value);
-            _sum += value;
-            _numbers++;
-        }
+        public RunningNumbers Numbers;
 
-        public readonly double? ValueOf(AggregateFunction function) => function switch
-        {
-            AggregateFunction.Count => Filled,
-            _ when _numbers == 0 => null,
-            AggregateFunction.Sum => _sum,
-            AggregateFunction.Average => _sum / _numbers,
-            AggregateFunction.Min => _min,
-            AggregateFunction.Max => _max,
-            _ => throw new ArgumentException($"Unsupported function: {function}")
-        };
+        /// <summary>Every number, when the median is asked for: it is the one function that needs them all.</summary>
+        public List<double>? AllNumbers;
+
+        /// <summary>The first and the last cell that holds something, when either is asked for.</summary>
+        public FirstAndLast? Ends;
     }
 
     private string GetAggregateColumnName(AggregateColumn aggCol)
@@ -209,7 +236,7 @@ public class AggregateTask : BaseTask<AggregateOption>
 
     protected override IEnumerable<string> GetRequiredColumns()
     {
-        return Options.GroupByColumns.Concat(
-            Options.AggregateColumns.Select(x => x.ColumnName));
+        var columns = Options.GroupByColumns.Concat(Options.AggregateColumns.Select(x => x.ColumnName));
+        return string.IsNullOrWhiteSpace(Options.OrderByColumn) ? columns : columns.Append(Options.OrderByColumn);
     }
 }

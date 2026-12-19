@@ -1,5 +1,6 @@
 using FilePrepper.Tasks;
 using FilePrepper.Tasks.Aggregate;
+using FilePrepper.Tasks.WindowOps;
 using Microsoft.Extensions.Logging;
 using Moq;
 
@@ -16,7 +17,7 @@ public class AggregateReadsRowsOnceTests : TaskBaseTest<AggregateTask>
     {
     }
 
-    private static AggregateColumn Of(string column, AggregateFunction function, string output) =>
+    private static AggregateColumn Of(string column, AggregationMethod function, string output) =>
         new() { ColumnName = column, Function = function, OutputColumnName = output };
 
     private AggregateOption OptionsFor(params AggregateColumn[] aggregates) => new()
@@ -41,7 +42,7 @@ public class AggregateReadsRowsOnceTests : TaskBaseTest<AggregateTask>
             var rest = string.Concat(Enumerable.Repeat(",0.125", otherColumns));
             var names = string.Concat(Enumerable.Range(0, otherColumns).Select(i => $",c{i}"));
             File.WriteAllLines(_testInputPath, Enumerable.Range(0, 20_000).Select(i => $"{i % 10},{i}{rest}").Prepend($"g,v{names}"));
-            var options = OptionsFor(Of("v", AggregateFunction.Sum, "s"));
+            var options = OptionsFor(Of("v", AggregationMethod.Sum, "s"));
             Run(options);
             var before = GC.GetTotalAllocatedBytes(precise: true);
             Run(options);
@@ -63,8 +64,8 @@ public class AggregateReadsRowsOnceTests : TaskBaseTest<AggregateTask>
         Assert.Equal(
             ["g,s,m,n,lo,hi", "b,5,2.5,2,1,4", "a,0.5,0.25,2,-1.5,2", "c,,,0,,"],
             Run(OptionsFor(
-                Of("v", AggregateFunction.Sum, "s"), Of("v", AggregateFunction.Average, "m"), Of("v", AggregateFunction.Count, "n"),
-                Of("v", AggregateFunction.Min, "lo"), Of("v", AggregateFunction.Max, "hi"))));
+                Of("v", AggregationMethod.Sum, "s"), Of("v", AggregationMethod.Mean, "m"), Of("v", AggregationMethod.Count, "n"),
+                Of("v", AggregationMethod.Min, "lo"), Of("v", AggregationMethod.Max, "hi"))));
     }
 
     [Fact]
@@ -72,7 +73,7 @@ public class AggregateReadsRowsOnceTests : TaskBaseTest<AggregateTask>
     {
         WriteTestFileLines("g,v", "a,1", "a,x");
 
-        Run(OptionsFor(Of("v", AggregateFunction.Sum, "s"), Of("v", AggregateFunction.Max, "hi")));
+        Run(OptionsFor(Of("v", AggregationMethod.Sum, "s"), Of("v", AggregationMethod.Max, "hi")));
 
         _mockLogger.Verify(l => l.Log(
             LogLevel.Warning,
@@ -86,7 +87,7 @@ public class AggregateReadsRowsOnceTests : TaskBaseTest<AggregateTask>
     public void A_file_without_a_header_line_keeps_its_first_row()
     {
         WriteTestFileLines("a,1", "a,2", "b,5");
-        var options = OptionsFor(Of("1", AggregateFunction.Sum, "s"));
+        var options = OptionsFor(Of("1", AggregationMethod.Sum, "s"));
         options.GroupByColumns = ["0"];
         options.HasHeader = false;
 
@@ -97,7 +98,7 @@ public class AggregateReadsRowsOnceTests : TaskBaseTest<AggregateTask>
     public void Rows_before_the_header_are_skipped()
     {
         WriteTestFileLines("a title,", "g,v", "a,1", "a,2");
-        var options = OptionsFor(Of("v", AggregateFunction.Sum, "s"));
+        var options = OptionsFor(Of("v", AggregationMethod.Sum, "s"));
         options.SkipRows = 1;
 
         Assert.Equal(["g,s", "a,3"], Run(options));
@@ -109,7 +110,7 @@ public class AggregateReadsRowsOnceTests : TaskBaseTest<AggregateTask>
         var whole = "\uC11C";
         WriteTestFileLines("g,v", $"{whole},1", $"{whole.Normalize(System.Text.NormalizationForm.FormD)},2");
 
-        Assert.Equal(["g,s", $"{whole},3"], Run(OptionsFor(Of("v", AggregateFunction.Sum, "s"))));
+        Assert.Equal(["g,s", $"{whole},3"], Run(OptionsFor(Of("v", AggregationMethod.Sum, "s"))));
     }
 
     [Fact]
@@ -117,17 +118,17 @@ public class AggregateReadsRowsOnceTests : TaskBaseTest<AggregateTask>
     {
         WriteTestFileLines("g,v");
 
-        Assert.Equal(["g,s"], Run(OptionsFor(Of("v", AggregateFunction.Sum, "s"))));
+        Assert.Equal(["g,s"], Run(OptionsFor(Of("v", AggregationMethod.Sum, "s"))));
     }
 
     [Fact]
     public void A_repeated_column_name_and_a_missing_column_are_still_refused()
     {
         WriteTestFileLines("g,v,v", "a,1,2");
-        Assert.Throws<InvalidDataException>(() => Run(OptionsFor(Of("v", AggregateFunction.Sum, "s"))));
+        Assert.Throws<InvalidDataException>(() => Run(OptionsFor(Of("v", AggregationMethod.Sum, "s"))));
 
         WriteTestFileLines("g,v", "a,1");
-        var missing = Assert.ThrowsAny<Exception>(() => Run(OptionsFor(Of("w", AggregateFunction.Sum, "s"))));
+        var missing = Assert.ThrowsAny<Exception>(() => Run(OptionsFor(Of("w", AggregationMethod.Sum, "s"))));
         Assert.Contains("Column 'w' not found", missing.Message, StringComparison.Ordinal);
     }
 }

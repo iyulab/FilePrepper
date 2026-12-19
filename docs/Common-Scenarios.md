@@ -122,7 +122,7 @@ fileprepper aggregate -i transactions.csv -o customers.csv \
 # RFM analysis prep
 fileprepper aggregate -i orders.csv -o rfm.csv \
   --group-by "CustomerID" \
-  --aggregates "OrderDate:Max:LastOrder,OrderValue:Sum:TotalValue,OrderID:Count:Orders"
+  --aggregates "OrderDate:Last:LastOrder,OrderValue:Sum:TotalValue,OrderID:Count:Orders" --order-by OrderDate
 ```
 
 ### Report Generation
