@@ -22,6 +22,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking: `DataPipeline.Join` names a column both tables have `value_2`**, as the `merge` command does, where it was `value_right`. To keep the old
+  name, rename the column after the join, or give `rightPrefix`.
+- `DataPipeline.Join` refuses a name in `selectColumns` that the right table does not have; the column was left out of matched rows and empty in the others.
 - **Breaking: `remove-constants --report-only` writes no file.** It asked for an `--output` and wrote a copy of the input there; it now needs none, and
   writes none when one is given. `--output` is still required otherwise.
 - `remove-constants` reads a delimited file a row at a time instead of holding it.
@@ -33,6 +36,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `DataPipeline.Join` with keys of different names lost the key of a right row with no match (`Right`, `Outer`), wrote over a left column whose name a
+  prefixed right column came to, and gave no columns when no row matched.
 - **`drop-duplicates` no longer drops a row that only looks like another once its cells are joined.** Rows were compared as their cells
   joined with `|`, so `a|b, c` and `a, b|c` were one row and the second was lost. `DataPipeline.DropDuplicates` did the same.
 - **`rename-columns` refuses a new name that another column has.** The two became one column and the values of one were lost, with

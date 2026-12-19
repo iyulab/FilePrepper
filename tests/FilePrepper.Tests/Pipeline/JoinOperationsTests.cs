@@ -307,7 +307,7 @@ public class JoinOperationsTests
     #region Column Collision Tests
 
     [Fact]
-    public void Join_WithColumnCollision_AutoAddsRightSuffix()
+    public void Join_WithColumnCollision_NumbersTheRightColumn()
     {
         // Arrange
         var left = DataPipeline.FromData(new[]
@@ -326,7 +326,63 @@ public class JoinOperationsTests
         // Assert
         var row = result.ToDataFrame().Rows.First();
         row["value"].Should().Be("LeftValue"); // Left value keeps original name
-        row["value_right"].Should().Be("RightValue"); // Right value gets _right suffix
+        row["value_2"].Should().Be("RightValue"); // Right value gets a numbered name, as the merge command gives
+    }
+
+    private static DataPipeline Table(params string[] lines)
+    {
+        var header = lines[0].Split(',');
+        return DataPipeline.FromData(lines.Skip(1).Select(line =>
+            header.Zip(line.Split(',')).ToDictionary(cell => cell.First, cell => cell.Second)));
+    }
+
+    private static string[] Lines(DataPipeline table)
+    {
+        var frame = table.ToDataFrame();
+        return [string.Join(",", frame.ColumnNames), .. frame.Rows.Select(row => string.Join(",", frame.ColumnNames.Select(name => row[name])))];
+    }
+
+    [Fact]
+    public void Join_WithANumberedNameAlreadyInTheRightTable_KeepsBoth()
+    {
+        var joined = Table("id,a", "1,left").Join(Table("id,a,a_2", "1,right,own"), "id", "id");
+
+        Lines(joined).Should().Equal("id,a,a_3,a_2", "1,left,right,own");
+    }
+
+    [Fact]
+    public void Join_WithAPrefixThatMakesATakenName_KeepsTheLeftColumn()
+    {
+        var joined = Table("id,r_a", "1,left").Join(Table("id,a", "1,right"), "id", "id", rightPrefix: "r_");
+
+        Lines(joined).Should().Equal("id,r_a,r_a_2", "1,left,right");
+    }
+
+    [Theory]
+    [InlineData(JoinType.Right)]
+    [InlineData(JoinType.Outer)]
+    public void Join_WithKeysOfDifferentNames_KeepsTheKeyOfARightRowWithNoMatch(JoinType joinType)
+    {
+        var joined = Table("id,a", "1,x").Join(Table("rid,b", "1,y", "9,z"), "id", "rid", joinType);
+
+        Lines(joined).Should().Equal("id,a,b", "1,x,y", "9,,z");
+    }
+
+    [Fact]
+    public void Join_WithNoMatch_StillHasTheColumnsOfBoth()
+    {
+        var joined = Table("id,a", "1,x").Join(Table("id,a", "2,y"), "id", "id");
+
+        joined.ToDataFrame().ColumnNames.Should().Equal("id", "a", "a_2");
+        joined.ToDataFrame().Rows.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Join_WithASelectedColumnThatIsNotThere_IsRefused()
+    {
+        var join = () => Table("id,a", "1,x").Join(Table("id,b", "1,y"), "id", "id", selectColumns: ["b", "gone"]);
+
+        join.Should().Throw<ArgumentException>().WithMessage("*gone*");
     }
 
     #endregion

@@ -246,6 +246,9 @@ var leftJoined = sensorData.Join(
 );
 ```
 
+Without prefixes, a column both tables have keeps its name on the left and gets a number on the right (`value`, `value_2`), as the `merge` command names
+them. A key is one column, with the left name.
+
 **Statistical Analysis (NEW in v0.4.4)** - Data exploration:
 ```csharp
 var data = await DataPipeline.FromCsvAsync("measurements.csv");

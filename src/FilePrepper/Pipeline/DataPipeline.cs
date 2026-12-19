@@ -1,3 +1,4 @@
+using FilePrepper.Tasks.Merge;
 using CsvHelper;
 using FilePrepper.Tasks.NormalizeData;
 using FilePrepper.Tasks.ValueReplace;
@@ -1139,7 +1140,8 @@ public class DataPipeline
     #region Join Operations
 
     /// <summary>
-    /// Join two DataPipelines on specified key columns
+    /// Join two DataPipelines on specified key columns. The columns are the same whatever the rows hold: those of the left table, then
+    /// those of the right one, where a name that is taken gets a number (<c>value_2</c>), as the <c>merge</c> command names them.
     /// </summary>
     /// <param name="right">DataPipeline to join with (right side)</param>
     /// <param name="leftKey">Key column name in left dataset (this pipeline)</param>
@@ -1149,7 +1151,7 @@ public class DataPipeline
     /// <param name="leftPrefix">Prefix to add to left column names (null = no prefix)</param>
     /// <param name="rightPrefix">Prefix to add to right column names (null = no prefix)</param>
     /// <returns>New DataPipeline with joined results</returns>
-    /// <exception cref="ArgumentException">Thrown when key columns don't exist</exception>
+    /// <exception cref="ArgumentException">Thrown when key columns or selected columns don't exist</exception>
     public DataPipeline Join(
         DataPipeline right,
         string leftKey,
@@ -1174,169 +1176,68 @@ public class DataPipeline
                 nameof(rightKey));
         }
 
-        // Build right side lookup (handle duplicate keys with list)
+        var added = selectColumns?.Distinct().ToArray() ?? right._columnNames.Where(name => name != rightKey).ToArray();
+        if (added.FirstOrDefault(name => !right._columnNames.Contains(name)) is { } missing)
+        {
+            throw new ArgumentException(
+                $"Selected column '{missing}' not found. Available columns: {string.Join(", ", right._columnNames)}",
+                nameof(selectColumns));
+        }
+
+        var leftNames = _columnNames.Select(name => leftPrefix + name).ToArray();
+        var rightNames = JoinPlan.RightNames(
+            leftNames.ToHashSet(StringComparer.Ordinal), added.Select(name => rightPrefix + name).ToArray());
+
+        // A row of the joined table; a side with no row gives empty cells, and the key column holds the side there is.
+        Dictionary<string, string> RowOf(Dictionary<string, string>? leftRow, Dictionary<string, string>? rightRow)
+        {
+            var joined = new Dictionary<string, string>(leftNames.Length + rightNames.Length);
+            for (var i = 0; i < leftNames.Length; i++)
+                joined[leftNames[i]] = leftRow?.GetValueOrDefault(_columnNames[i]) ?? string.Empty;
+            if (leftRow is null && rightRow is not null)
+                joined[leftPrefix + leftKey] = rightRow.GetValueOrDefault(rightKey) ?? string.Empty;
+            for (var i = 0; i < rightNames.Length; i++)
+                joined[rightNames[i]] = rightRow?.GetValueOrDefault(added[i]) ?? string.Empty;
+            return joined;
+        }
+
+        // The right rows by key; a row with no key matches nothing.
         var rightLookup = new Dictionary<string, List<Dictionary<string, string>>>();
         foreach (var row in right._rows)
         {
-            if (row.TryGetValue(rightKey, out var key) && !string.IsNullOrWhiteSpace(key))
-            {
-                if (!rightLookup.ContainsKey(key))
-                {
-                    rightLookup[key] = new List<Dictionary<string, string>>();
-                }
-                rightLookup[key].Add(row);
-            }
+            if (!row.TryGetValue(rightKey, out var key) || string.IsNullOrWhiteSpace(key))
+                continue;
+            if (!rightLookup.TryGetValue(key, out var sameKey))
+                rightLookup[key] = sameKey = [];
+            sameKey.Add(row);
         }
 
         var resultRows = new List<Dictionary<string, string>>();
         var matchedRightKeys = new HashSet<string>();
-
-        // Process left side
         foreach (var leftRow in _rows)
         {
-            if (!leftRow.TryGetValue(leftKey, out var key) || string.IsNullOrWhiteSpace(key))
+            if (leftRow.TryGetValue(leftKey, out var key) && !string.IsNullOrWhiteSpace(key)
+                && rightLookup.TryGetValue(key, out var matches))
             {
-                // Left row has no valid key
-                if (joinType == JoinType.Left || joinType == JoinType.Outer)
-                {
-                    resultRows.Add(CreateJoinedRow(leftRow, null, leftKey, rightKey,
-                        selectColumns, leftPrefix, rightPrefix, _columnNames, right._columnNames));
-                }
-                continue;
-            }
-
-            if (rightLookup.TryGetValue(key, out var rightRows))
-            {
-                // Match found - mark key as matched
                 matchedRightKeys.Add(key);
-
-                // Handle multiple matches (cartesian product for 1:N joins)
-                foreach (var rightRow in rightRows)
-                {
-                    var joinedRow = CreateJoinedRow(leftRow, rightRow, leftKey, rightKey,
-                        selectColumns, leftPrefix, rightPrefix, _columnNames, right._columnNames);
-                    resultRows.Add(joinedRow);
-                }
+                resultRows.AddRange(matches.Select(rightRow => RowOf(leftRow, rightRow)));
             }
-            else
+            else if (joinType is JoinType.Left or JoinType.Outer)
             {
-                // No match on right side
-                if (joinType == JoinType.Left || joinType == JoinType.Outer)
-                {
-                    resultRows.Add(CreateJoinedRow(leftRow, null, leftKey, rightKey,
-                        selectColumns, leftPrefix, rightPrefix, _columnNames, right._columnNames));
-                }
+                resultRows.Add(RowOf(leftRow, null));
             }
         }
 
-        // Process unmatched right rows (for Right and Outer joins)
-        if (joinType == JoinType.Right || joinType == JoinType.Outer)
+        if (joinType is JoinType.Right or JoinType.Outer)
         {
             foreach (var (key, rightRows) in rightLookup)
             {
                 if (!matchedRightKeys.Contains(key))
-                {
-                    foreach (var rightRow in rightRows)
-                    {
-                        resultRows.Add(CreateJoinedRow(null, rightRow, leftKey, rightKey,
-                            selectColumns, leftPrefix, rightPrefix, _columnNames, right._columnNames));
-                    }
-                }
+                    resultRows.AddRange(rightRows.Select(rightRow => RowOf(null, rightRow)));
             }
         }
 
-        return DataPipeline.FromData(resultRows);
-    }
-
-    /// <summary>
-    /// Create a joined row from left and right source rows
-    /// </summary>
-    private static Dictionary<string, string> CreateJoinedRow(
-        Dictionary<string, string>? leftRow,
-        Dictionary<string, string>? rightRow,
-        string leftKey,
-        string rightKey,
-        string[]? selectColumns,
-        string? leftPrefix,
-        string? rightPrefix,
-        List<string> leftColumnNames,
-        List<string> rightColumnNames)
-    {
-        var result = new Dictionary<string, string>();
-
-        // Add left columns
-        if (leftRow != null)
-        {
-            foreach (var (col, val) in leftRow)
-            {
-                var outputCol = leftPrefix != null ? $"{leftPrefix}{col}" : col;
-                result[outputCol] = val;
-            }
-        }
-        else
-        {
-            // Left row is null (unmatched in right/outer join)
-            // Add empty values for all left columns, BUT use right key value if keys match
-            foreach (var col in leftColumnNames)
-            {
-                var outputCol = leftPrefix != null ? $"{leftPrefix}{col}" : col;
-
-                // Special case: if this is the join key and it matches the right key name,
-                // use the right key's value instead of empty
-                if (col == leftKey && leftKey == rightKey && rightRow != null)
-                {
-                    result[outputCol] = rightRow[rightKey];
-                }
-                else
-                {
-                    result[outputCol] = string.Empty;
-                }
-            }
-        }
-
-        // Add right columns
-        if (rightRow != null)
-        {
-            // Determine columns to add from right side
-            var columnsToAdd = selectColumns ?? rightColumnNames.Where(k => k != rightKey).ToArray();
-
-            foreach (var col in columnsToAdd)
-            {
-                if (rightRow.TryGetValue(col, out var val))
-                {
-                    var outputCol = rightPrefix != null ? $"{rightPrefix}{col}" : col;
-
-                    // Handle column name collision (only if no prefix specified)
-                    if (result.ContainsKey(outputCol) && rightPrefix == null)
-                    {
-                        outputCol = $"{outputCol}_right";
-                    }
-
-                    result[outputCol] = val;
-                }
-            }
-        }
-        else
-        {
-            // Right row is null (unmatched in left/outer join)
-            // Add empty values for expected right columns
-            var columnsToAdd = selectColumns ?? rightColumnNames.Where(k => k != rightKey).ToArray();
-
-            foreach (var col in columnsToAdd)
-            {
-                var outputCol = rightPrefix != null ? $"{rightPrefix}{col}" : col;
-
-                // Handle collision
-                if (result.ContainsKey(outputCol) && rightPrefix == null)
-                {
-                    outputCol = $"{outputCol}_right";
-                }
-
-                result[outputCol] = string.Empty; // Null value represented as empty string
-            }
-        }
-
-        return result;
+        return new DataPipeline(resultRows, [.. leftNames, .. rightNames]);
     }
 
     #endregion
