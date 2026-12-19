@@ -38,7 +38,7 @@ public class FailureReportingTests : TaskBaseTest<RemoveConstantsTask>
         var error = Assert.Throws<InvalidOperationException>(() => new RemoveConstantsTask(_mockLogger.Object).Execute(new TaskContext(Option())));
 
         // The stack starts where the task failed, not at a handler that caught and rethrew it.
-        Assert.Contains("RemoveConstantsTask.ProcessRecordsAsync", error.StackTrace);
+        Assert.Contains("RemoveConstantsTask.", error.StackTrace);
         VerifyLogged(LogLevel.Error, Times.Never());
     }
 

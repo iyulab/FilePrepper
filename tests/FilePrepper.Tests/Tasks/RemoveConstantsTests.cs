@@ -9,6 +9,8 @@ public class RemoveConstantsTests : TaskBaseTest<RemoveConstantsTask>
     {
     }
 
+    private IReadOnlyList<string> _found = [];
+
     private bool Run(double threshold = 0.0, bool reportOnly = false)
     {
         var option = new RemoveConstantsOption
@@ -18,7 +20,10 @@ public class RemoveConstantsTests : TaskBaseTest<RemoveConstantsTask>
             UniqueRatioThreshold = threshold,
             ReportOnly = reportOnly
         };
-        return new RemoveConstantsTask(_mockLogger.Object).Execute(new TaskContext(option));
+        var task = new RemoveConstantsTask(_mockLogger.Object);
+        var done = task.Execute(new TaskContext(option));
+        _found = task.FoundColumns;
+        return done;
     }
 
     [Fact]
@@ -92,7 +97,7 @@ public class RemoveConstantsTests : TaskBaseTest<RemoveConstantsTask>
 
         Assert.True(Run(reportOnly: true));
 
-        Assert.Equal(["id,const", "1,x", "2,x"], ReadOutputFileLines());
+        Assert.Equal(["const"], _found);
     }
 
     [Fact]
@@ -119,7 +124,7 @@ public class RemoveConstantsTests : TaskBaseTest<RemoveConstantsTask>
 
         Assert.True(Run(reportOnly: true));
 
-        Assert.Equal(["a,b", "1,2"], ReadOutputFileLines());
+        Assert.Equal(["a", "b"], _found);
     }
 
     [Fact]
