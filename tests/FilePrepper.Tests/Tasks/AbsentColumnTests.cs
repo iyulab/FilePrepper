@@ -8,8 +8,8 @@ using Moq;
 namespace FilePrepper.Tests.Tasks;
 
 /// <summary>
-/// remove-columns, rename-columns and reorder-columns skip a name that is not a column (one list serves files that differ), so
-/// a mistyped name left its column as it was with nothing said. The names that matched nothing are now in a warning.
+/// remove-columns, rename-columns and reorder-columns refuse a name that is not a column, as every command that acts on a
+/// column does. With <c>IgnoreMissingColumns</c> (one list serving files that differ) they skip it and name it in a warning.
 /// </summary>
 public class AbsentColumnTests : TaskBaseTest<RemoveColumnsTask>
 {
@@ -29,7 +29,7 @@ public class AbsentColumnTests : TaskBaseTest<RemoveColumnsTask>
     public void Remove_columns_names_the_columns_it_did_not_find()
     {
         WriteTestFileLines("a,b,c", "1,2,3");
-        var option = new RemoveColumnsOption { InputPath = _testInputPath, OutputPath = _testOutputPath, RemoveColumns = ["b", "bb"] };
+        var option = new RemoveColumnsOption { InputPath = _testInputPath, OutputPath = _testOutputPath, RemoveColumns = ["b", "bb"], IgnoreMissingColumns = true };
 
         Assert.True(new RemoveColumnsTask(_mockLogger.Object).Execute(new TaskContext(option)));
 
@@ -42,7 +42,7 @@ public class AbsentColumnTests : TaskBaseTest<RemoveColumnsTask>
     {
         WriteTestFileLines("a,b", "1,2");
         var logger = new Mock<ILogger<RenameColumnsTask>>();
-        var option = new RenameColumnsOption { InputPath = _testInputPath, OutputPath = _testOutputPath, RenameMap = new() { ["a"] = "x", ["bb"] = "y" } };
+        var option = new RenameColumnsOption { InputPath = _testInputPath, OutputPath = _testOutputPath, RenameMap = new() { ["a"] = "x", ["bb"] = "y" }, IgnoreMissingColumns = true };
 
         Assert.True(new RenameColumnsTask(logger.Object).Execute(new TaskContext(option)));
 
@@ -55,12 +55,34 @@ public class AbsentColumnTests : TaskBaseTest<RemoveColumnsTask>
     {
         WriteTestFileLines("a,b,c", "1,2,3");
         var logger = new Mock<ILogger<ReorderColumnsTask>>();
-        var option = new ReorderColumnsOption { InputPath = _testInputPath, OutputPath = _testOutputPath, Order = ["c", "zz"] };
+        var option = new ReorderColumnsOption { InputPath = _testInputPath, OutputPath = _testOutputPath, Order = ["c", "zz"], IgnoreMissingColumns = true };
 
         Assert.True(new ReorderColumnsTask(logger.Object).Execute(new TaskContext(option)));
 
         Assert.Equal(["c,a,b", "3,1,2"], ReadOutputFileLines());
         VerifyWarning(logger, "Not a column of the input: zz (ignored)");
+    }
+
+    [Fact]
+    public void Each_refuses_a_name_that_is_not_a_column_and_writes_nothing()
+    {
+        WriteTestFileLines("a,b,c", "1,2,3");
+        (string Name, string Absent, Func<bool> Run)[] runs =
+        [
+            ("remove", "bb", () => new RemoveColumnsTask(_mockLogger.Object).Execute(new TaskContext(
+                new RemoveColumnsOption { InputPath = _testInputPath, OutputPath = _testOutputPath, RemoveColumns = ["b", "bb"] }))),
+            ("rename", "bb", () => new RenameColumnsTask(new Mock<ILogger<RenameColumnsTask>>().Object).Execute(new TaskContext(
+                new RenameColumnsOption { InputPath = _testInputPath, OutputPath = _testOutputPath, RenameMap = new() { ["bb"] = "y" } }))),
+            ("reorder", "zz", () => new ReorderColumnsTask(new Mock<ILogger<ReorderColumnsTask>>().Object).Execute(new TaskContext(
+                new ReorderColumnsOption { InputPath = _testInputPath, OutputPath = _testOutputPath, Order = ["zz"] }))),
+        ];
+
+        foreach (var (name, absent, run) in runs)
+        {
+            var refusal = Assert.Throws<ValidationException>(() => run());
+            Assert.Contains($"Column '{absent}' not found in the input file (columns: a, b, c)", refusal.Message, StringComparison.Ordinal);
+            Assert.Equal(0, new FileInfo(_testOutputPath).Length); // the base creates it empty; nothing was written
+        }
     }
 
     [Fact]
