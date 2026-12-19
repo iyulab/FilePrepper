@@ -301,12 +301,21 @@ public abstract class BaseTask<TOption> : ITask
     }
 
     /// <summary>
+    /// For a task that tolerates names that are not columns of the input: what it did with the names it was given, set by
+    /// <see cref="WarnOfNamesNotInTheInput"/> when the task runs; <c>null</c> before that, and for every other task.
+    /// </summary>
+    public NamedColumnsOutcome? NamedColumns { get; private set; }
+
+    /// <summary>
     /// For a task that tolerates names that are not columns of the input: log the ones that matched nothing, so a mistyped
     /// name is not a silent no-op. Call it from <c>ProcessRecordsAsync</c>, before the task changes <c>_originalHeaders</c>.
     /// </summary>
     protected void WarnOfNamesNotInTheInput(IEnumerable<string> names, string consequence)
     {
-        var absent = names.Where(name => !_originalHeaders.Contains(name, StringComparer.Ordinal)).Distinct(StringComparer.Ordinal).ToList();
+        var named = names.Distinct(StringComparer.Ordinal).ToList();
+        var absent = named.Where(name => !_originalHeaders.Contains(name, StringComparer.Ordinal)).ToList();
+        NamedColumns = new NamedColumnsOutcome(_originalHeaders.Count,
+            [.. named.Where(name => _originalHeaders.Contains(name, StringComparer.Ordinal))], absent);
         if (absent.Count > 0)
         {
             _logger.LogWarning("Not a column of the input: {Names} ({Consequence}). Columns: {Columns}",

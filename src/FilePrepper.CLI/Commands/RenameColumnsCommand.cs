@@ -1,4 +1,4 @@
-﻿using System.CommandLine;
+using System.CommandLine;
 using FilePrepper.Tasks;
 using FilePrepper.Tasks.RenameColumns;
 using Microsoft.Extensions.Logging;
@@ -94,7 +94,7 @@ public class RenameColumnsCommand : BaseCommand
                     var success = await task.ExecuteAsync(taskContext);
                     if (success)
                     {
-                        DisplaySuccess($"Columns renamed: {outputPath}");
+                        DisplaySuccess(task.NamedColumns!.Summary("Columns renamed", left: false, outputPath));
                         return ExitCodes.Success;
                     }
 

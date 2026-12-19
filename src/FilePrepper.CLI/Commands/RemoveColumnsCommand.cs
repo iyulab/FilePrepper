@@ -1,4 +1,4 @@
-﻿using System.CommandLine;
+using System.CommandLine;
 using FilePrepper.Tasks;
 using FilePrepper.Tasks.RemoveColumns;
 using Microsoft.Extensions.Logging;
@@ -65,7 +65,7 @@ public class RemoveColumnsCommand : BaseCommand
                     var success = await task.ExecuteAsync(taskContext);
                     if (success)
                     {
-                        DisplaySuccess($"Columns removed: {outputPath}");
+                        DisplaySuccess(task.NamedColumns!.Summary("Columns removed", left: true, outputPath));
                         return ExitCodes.Success;
                     }
 

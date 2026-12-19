@@ -1,4 +1,4 @@
-﻿using System.CommandLine;
+using System.CommandLine;
 using FilePrepper.Tasks;
 using FilePrepper.Tasks.ReorderColumns;
 using Microsoft.Extensions.Logging;
@@ -65,7 +65,7 @@ public class ReorderColumnsCommand : BaseCommand
                     var success = await task.ExecuteAsync(taskContext);
                     if (success)
                     {
-                        DisplaySuccess($"Columns reordered: {outputPath}");
+                        DisplaySuccess(task.NamedColumns!.Summary("Columns placed first", left: false, outputPath));
                         return ExitCodes.Success;
                     }
 

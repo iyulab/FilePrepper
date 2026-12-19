@@ -1,6 +1,8 @@
 using System.Text.RegularExpressions;
 using FilePrepper.CLI.Commands;
 using AwesomeAssertions;
+using Microsoft.Extensions.Logging;
+using Spectre.Console;
 
 namespace FilePrepper.CLI.Tests;
 
@@ -61,6 +63,64 @@ public class MistypedColumnTests : CommandTestBase
             exit.Should().NotBe(0);
             FileExists(output).Should().BeFalse();
         }
+    }
+
+    [Fact]
+    public async Task Remove_columns_says_how_many_columns_went_and_how_many_names_matched_none()
+    {
+        var input = CreateTestCsv("five.csv", ["id", "a_first", "a_delta", "b_delta", "c"], [["1", "2", "3", "4", "5"]]);
+        var output = GetTempPath("out.csv");
+        var task = new FilePrepper.Tasks.RemoveColumns.RemoveColumnsTask(LoggerFactory.CreateLogger<FilePrepper.Tasks.RemoveColumns.RemoveColumnsTask>());
+        var options = new FilePrepper.Tasks.RemoveColumns.RemoveColumnsOption
+        {
+            InputPath = input,
+            OutputPath = output,
+            HasHeader = true,
+            RemoveColumns = ["a_delta", "Nope", "b_delta", "*_delta", "a_delta"],
+        };
+
+        (await task.ExecuteAsync(new FilePrepper.Tasks.TaskContext(options))).Should().BeTrue();
+
+        task.NamedColumns!.Matched.Should().Equal("a_delta", "b_delta");
+        task.NamedColumns.NotInTheInput.Should().Equal("Nope", "*_delta");
+        task.NamedColumns.Summary("Columns removed", left: true, "out.csv")
+            .Should().Be("Columns removed: 2 of 5, 3 left; 2 names are not columns of the input: out.csv");
+    }
+
+    [Theory]
+    [InlineData("rename-columns", "-m", "a:A", "-m", "Nope:N", "Columns renamed: 1 of 3; 1 name is not a column of the input")]
+    [InlineData("reorder-columns", "--order", "c,Nope,a", null, null, "Columns placed first: 2 of 3; 1 name is not a column of the input")]
+    [InlineData("remove-columns", "-c", "b", null, null, "Columns removed: 1 of 3, 2 left")]
+    public async Task Each_tolerant_command_says_how_many_columns_its_names_reached(
+        string command, string option, string value, string? option2, string? value2, string expected)
+    {
+        var input = CreateTestCsv("three.csv", ["a", "b", "c"], [["1", "2", "3"]]);
+        var output = GetTempPath("out.csv");
+        string[] args = option2 is null
+            ? [command, "-i", input, "-o", output, option, value]
+            : [command, "-i", input, "-o", output, option, value, option2, value2!];
+
+        var said = new StringWriter();
+        var previous = AnsiConsole.Console;
+        int exit;
+        try
+        {
+            AnsiConsole.Console = AnsiConsole.Create(new AnsiConsoleSettings
+            {
+                Out = new AnsiConsoleOutput(said),
+                Ansi = AnsiSupport.No,
+                Interactive = InteractionSupport.No,
+                ColorSystem = ColorSystemSupport.NoColors,
+            });
+            exit = await RunCommandAsync(CommandFactory.CreateAllCommands(LoggerFactory).Single(c => c.Name == command), args[1..]);
+        }
+        finally
+        {
+            AnsiConsole.Console = previous;
+        }
+
+        exit.Should().Be(0);
+        Regex.Replace(said.ToString(), @"\s+", " ").Should().Contain(expected);
     }
 
     [Fact]

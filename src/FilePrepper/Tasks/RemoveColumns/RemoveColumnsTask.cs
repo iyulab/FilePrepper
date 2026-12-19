@@ -1,4 +1,4 @@
-﻿namespace FilePrepper.Tasks.RemoveColumns;
+namespace FilePrepper.Tasks.RemoveColumns;
 
 public class RemoveColumnsTask : BaseTask<RemoveColumnsOption>
 {

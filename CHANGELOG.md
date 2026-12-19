@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- `remove-columns`, `rename-columns` and `reorder-columns` say how many columns their names reached, of how many, and how many of the given names are not columns of the input (`Columns removed: 2 of 5, 3 left; 1 name is not a column of the input: out.csv`, `Columns renamed: 1 of 5`, `Columns placed first: 2 of 5`). The line was the same whether every named column was acted on or none was; a name that is not a column is still skipped with a warning, by design. A task records what it did with the names in `NamedColumns`.
+
 ### Fixed
 
 - **`aggregate`'s `Count` counts the cells that hold something, and is 0 for a group with none.** It counted only cells that read
