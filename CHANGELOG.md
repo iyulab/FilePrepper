@@ -9,11 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **`DataPipeline.ReplaceValues`** replaces whole cells of the named columns by their text, as the `replace` command does: a code that stands
-  for "unknown" becomes an empty cell, several spellings become one. A column the pipeline does not have is refused.
+- **`DataPipeline.ReplaceValues`** replaces whole cells of the named columns, as the `replace` command does: a code that stands for "unknown"
+  becomes an empty cell, several spellings become one. A column the pipeline does not have is refused.
 
 ### Changed
 
+- **Breaking: `replace` finds a number however it is spelled.** A value to replace that is a number (`99`) also replaces `99.0` and `9.9e1`,
+  which were left as they were: a column of whole numbers with gaps is often written with decimals by the program that saved it, so a code
+  replaced in one file stayed in the next. A spelling listed itself comes first, a number written with a leading zero (`007`) is still
+  compared as text, and so is everything that is not a number. To keep one spelling apart, list it with itself as the replacement.
 - **Breaking: `aggregate` takes the functions `window` takes, from one table.** `Median`, `Std`, `Var`, `First` and `Last` join `Sum`, `Count`, `Min` and `Max`, and the mean is named `Mean` - `Average` (and `avg`) are still read on the command line. `First` and `Last` give the first and the last cell of a group that holds something, as it is written - a name or a date as much as a number - in the file's order, or in the order of the column `--order-by` names (`AggregateOption.OrderByColumn`: numbers, dates or text, rows with an empty cell last). A group's `Std` and `Var` are a sample's (n - 1, and 0 for one value), as in the grouped pipeline; a window's stay the population's. To move: in code, `AggregateFunction` is gone - use `AggregationMethod` (`FilePrepper.Tasks.WindowOps`), `Average` becoming `Mean`; with `--append-to-source`, a column named through `{function}` for an average is now `…Mean…` where it was `…Average…`. The grouped pipeline's `First` and `Last` give the cell as written too (a number was reformatted, and a cell that is not a number was passed over).
 - `window --method` reads a function's name the same way (`average` is `mean`), and its message for an unknown name lists the functions.
 
