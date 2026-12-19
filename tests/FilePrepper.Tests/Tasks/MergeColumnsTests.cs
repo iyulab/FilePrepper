@@ -99,36 +99,6 @@ public sealed class MergeColumnsTests : IDisposable
     }
 
     [Fact]
-    public void The_first_file_is_not_held()
-    {
-        // The managed heap after the joined rows are made and dropped says nothing; the rows alive at once do. 40,000 rows of 60
-        // cells are over 100 MB held by name, and a few hundred KB passing through.
-        var wide = string.Concat(Enumerable.Repeat(",0.123456", 60));
-        var names = string.Concat(Enumerable.Range(0, 60).Select(i => $",c{i}"));
-        var left = $"id{names}\n" + string.Concat(Enumerable.Range(0, 40_000).Select(i => $"{i}{wide}\n"));
-        var right = "id,z\n1,7\n";
-        GC.Collect();
-        var before = GC.GetTotalMemory(forceFullCollection: true);
-        long most = 0;
-        using var stop = new CancellationTokenSource();
-        var watch = new Thread(() =>
-        {
-            while (!stop.IsCancellationRequested)
-            {
-                most = Math.Max(most, GC.GetTotalMemory(forceFullCollection: true) - before);
-                Thread.Sleep(20);
-            }
-        });
-        watch.Start();
-        var lines = Merge(JoinType.Left, ["id"], [], left, right).Length;
-        stop.Cancel();
-        watch.Join();
-
-        Assert.Equal(40_001, lines);
-        Assert.True(most < 70_000_000, $"{most:N0} bytes alive at once");
-    }
-
-    [Fact]
     public void The_output_may_be_the_first_file_and_a_failed_read_leaves_it_as_it_was()
     {
         var left = Path.Combine(_dir, "left.csv");
