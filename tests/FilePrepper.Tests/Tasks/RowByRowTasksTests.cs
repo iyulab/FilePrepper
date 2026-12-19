@@ -1,8 +1,16 @@
 using FilePrepper.Tasks;
+using FilePrepper.Tasks.AddColumns;
 using FilePrepper.Tasks.Conditional;
+using FilePrepper.Tasks.CSVCleaner;
+using FilePrepper.Tasks.DataTypeConvert;
 using FilePrepper.Tasks.Expression;
 using FilePrepper.Tasks.FilterRows;
 using FilePrepper.Tasks.OneHotEncoding;
+using FilePrepper.Tasks.RemoveColumns;
+using FilePrepper.Tasks.RenameColumns;
+using FilePrepper.Tasks.ReorderColumns;
+using FilePrepper.Tasks.StringOps;
+using FilePrepper.Tasks.ValueReplace;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace FilePrepper.Tests.Tasks;
@@ -15,7 +23,7 @@ public sealed class RowByRowTasksTests : IDisposable
 
     public void Dispose() => Directory.Delete(_dir, true);
 
-    public static TheoryData<string> Commands => ["filter", "expression", "conditional", "one-hot"];
+    public static TheoryData<string> Commands => ["filter", "expression", "conditional", "one-hot", "add", "remove", "rename", "reorder", "replace", "convert", "clean", "upper"];
 
     private static Task<bool> Run(string command, string input, string output) => command switch
     {
@@ -33,13 +41,57 @@ public sealed class RowByRowTasksTests : IDisposable
         {
             InputPath = input, OutputPath = output, OutputColumn = "big", Conditions = ["a > 1 : yes"], ElseValue = "no",
         })),
+        "add" => new AddColumnsTask(NullLogger<AddColumnsTask>.Instance).ExecuteAsync(new TaskContext(new AddColumnsOption
+        {
+            InputPath = input, OutputPath = output, NewColumns = new() { ["n"] = "7" },
+        })),
+        "remove" => new RemoveColumnsTask(NullLogger<RemoveColumnsTask>.Instance).ExecuteAsync(new TaskContext(new RemoveColumnsOption
+        {
+            InputPath = input, OutputPath = output, RemoveColumns = ["a"],
+        })),
+        "rename" => Rename(input, output, new() { ["a"] = "k", ["k"] = "a" }),
+        "reorder" => new ReorderColumnsTask(NullLogger<ReorderColumnsTask>.Instance).ExecuteAsync(new TaskContext(new ReorderColumnsOption
+        {
+            InputPath = input, OutputPath = output, Order = ["k"],
+        })),
+        "replace" => new ValueReplaceTask(NullLogger<ValueReplaceTask>.Instance).ExecuteAsync(new TaskContext(new ValueReplaceOption
+        {
+            InputPath = input, OutputPath = output, TargetColumns = ["k"],
+            ReplaceMethods = [new() { ColumnName = "k", Replacements = new() { ["x"] = "z" } }],
+        })),
+        "convert" => new DataTypeConvertTask(NullLogger<DataTypeConvertTask>.Instance).ExecuteAsync(new TaskContext(new DataTypeConvertOption
+        {
+            InputPath = input, OutputPath = output, Conversions = [new() { ColumnName = "a", TargetType = DataType.Decimal }],
+        })),
+        "clean" => new CSVCleanerTask(NullLogger<CSVCleanerTask>.Instance).ExecuteAsync(new TaskContext(new CSVCleanerOption
+        {
+            InputPath = input, OutputPath = output, TargetColumns = ["a"],
+        })),
+        "upper" => new StringTask(NullLogger<StringTask>.Instance).ExecuteAsync(new TaskContext(new StringOption
+        {
+            InputPath = input, OutputPath = output, Mode = StringMode.Upper, Column = "k", OutputColumn = "K",
+        })),
         _ => new OneHotEncodingTask(NullLogger<OneHotEncodingTask>.Instance).ExecuteAsync(new TaskContext(new OneHotEncodingOption
         {
             InputPath = input, OutputPath = output, TargetColumns = ["k"],
         })),
     };
 
+    private static Task<bool> Rename(string input, string output, Dictionary<string, string> names) =>
+        new RenameColumnsTask(NullLogger<RenameColumnsTask>.Instance).ExecuteAsync(new TaskContext(new RenameColumnsOption
+        {
+            InputPath = input, OutputPath = output, RenameMap = names,
+        }));
+
     [Theory]
+    [InlineData("add", "a,k,n", "1,x,7", "2,y,7", "3,x,7")]
+    [InlineData("remove", "k", "x", "y", "x")]
+    [InlineData("rename", "k,a", "1,x", "2,y", "3,x")]
+    [InlineData("reorder", "k,a", "x,1", "y,2", "x,3")]
+    [InlineData("replace", "a,k", "1,z", "2,y", "3,z")]
+    [InlineData("convert", "a,k", "1.0,x", "2.0,y", "3.0,x")]
+    [InlineData("clean", "a,k", "1,x", "2,y", "3,x")]
+    [InlineData("upper", "a,k,K", "1,x,X", "2,y,Y", "3,x,X")]
     [InlineData("filter", "a,k", "2,y", "3,x")]
     [InlineData("expression", "a,k,twice", "1,x,2", "2,y,4", "3,x,6")]
     [InlineData("conditional", "a,k,big", "1,x,no", "2,y,yes", "3,x,yes")]
@@ -57,6 +109,33 @@ public sealed class RowByRowTasksTests : IDisposable
 
         Assert.Equal(expected, File.ReadAllLines(csv));
         Assert.Equal(expected, File.ReadAllLines(fromJson));
+    }
+
+    [Fact]
+    public async Task A_new_name_that_another_column_has_is_refused_and_nothing_is_written()
+    {
+        // The two columns became one, and the values of "a" were gone.
+        var input = Path.Combine(_dir, "in.csv");
+        var output = Path.Combine(_dir, "out.csv");
+        File.WriteAllText(input, "a,k\n1,x\n");
+
+        var refusal = await Assert.ThrowsAsync<ValidationException>(() => Rename(input, output, new() { ["a"] = "k" }));
+
+        Assert.Contains("k", refusal.Message);
+        Assert.False(File.Exists(output));
+    }
+
+    [Fact]
+    public async Task Reordering_a_file_without_a_header_line_writes_none()
+    {
+        var input = Path.Combine(_dir, "in.csv");
+        var output = Path.Combine(_dir, "out.csv");
+        File.WriteAllText(input, "1,x\n2,y\n");
+
+        Assert.True(await new ReorderColumnsTask(NullLogger<ReorderColumnsTask>.Instance).ExecuteAsync(new TaskContext(
+            new ReorderColumnsOption { InputPath = input, OutputPath = output, HasHeader = false, Order = ["1"] })));
+
+        Assert.Equal(["x,1", "y,2"], File.ReadAllLines(output));
     }
 
     [Theory]

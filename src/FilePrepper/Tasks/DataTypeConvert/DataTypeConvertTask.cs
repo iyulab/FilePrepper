@@ -11,35 +11,29 @@ public class DataTypeConvertTask : BaseTask<DataTypeConvertOption>
     {
     }
 
-    protected override async Task<List<Dictionary<string, string>>> ProcessRecordsAsync(
-        List<Dictionary<string, string>> records)
+    protected override bool WorksRowByRow => true;
+
+    protected override RowWork PlanRows(IReadOnlyList<string> headers, IEnumerable<Dictionary<string, string>> rows)
     {
-        await Task.Run(() =>
+        return new RowWork(headers, record =>
         {
-            foreach (var record in records)
+            foreach (var conversion in Options.Conversions)
             {
-                foreach (var conversion in Options.Conversions)
+                try
                 {
-                    try
-                    {
-                        record[conversion.ColumnName] = ConvertValue(
-                            record[conversion.ColumnName],
-                            conversion);
-                    }
-                    catch (ValidationException) when (Options.IgnoreErrors)
-                    {
-                        record[conversion.ColumnName] = conversion.DefaultValue ?? string.Empty;
-                    }
-                    catch (Exception ex) when (Options.IgnoreErrors)
-                    {
-                        record[conversion.ColumnName] = conversion.DefaultValue ?? string.Empty;
+                    record[conversion.ColumnName] = ConvertValue(
+                        record.GetValueOrDefault(conversion.ColumnName, string.Empty), conversion);
+                }
+                catch (Exception ex) when (Options.IgnoreErrors)
+                {
+                    record[conversion.ColumnName] = conversion.DefaultValue ?? string.Empty;
+                    if (ex is not ValidationException)
                         _logger.LogWarning("Error converting value: {Error}", ex.Message);
-                    }
                 }
             }
-        });
 
-        return records;
+            return record;
+        });
     }
 
     private string ConvertValue(string value, ColumnTypeConversion conversion)

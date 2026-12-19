@@ -6,48 +6,27 @@ public class RenameColumnsTask : BaseTask<RenameColumnsOption>
     {
     }
 
-    protected override Task<List<Dictionary<string, string>>> ProcessRecordsAsync(
-        List<Dictionary<string, string>> records)
-    {
-        _logger.LogInformation("Renaming specified columns in records");
+    protected override bool WorksRowByRow => true;
 
+    protected override RowWork PlanRows(IReadOnlyList<string> headers, IEnumerable<Dictionary<string, string>> rows)
+    {
         // Renaming a column that is not there is skipped, but a mistyped name leaves the column as it was: say so.
         WarnOfNamesNotInTheInput(Options.RenameMap.Keys, "nothing to rename");
 
-        var renameMap = Options.RenameMap;
-        // 원본 헤더 순서를 보존하기 위해 복사본 생성
-        var oldHeadersCopy = new List<string>(_originalHeaders);
-        var newHeaderOrder = new List<string>();
-        foreach (var col in oldHeadersCopy)
+        var renamed = headers.Select(column => Options.RenameMap.GetValueOrDefault(column, column)).ToList();
+        var repeated = renamed.GroupBy(column => column).Where(column => column.Count() > 1).Select(column => column.Key).ToList();
+        if (repeated.Count > 0)
         {
-            newHeaderOrder.Add(renameMap.TryGetValue(col, out string? value) ? value : col);
-        }
-        // 출력용 헤더 순서 업데이트
-        _originalHeaders = newHeaderOrder;
-
-        // 각 레코드에서 열 이름 변경 (순서 보존)
-        foreach (var record in records)
-        {
-            var newRecord = new Dictionary<string, string>();
-            foreach (var col in oldHeadersCopy)
-            {
-                string newColName = renameMap.TryGetValue(col, out string? v) ? v : col;
-                if (record.TryGetValue(col, out string? value))
-                {
-                    newRecord[newColName] = value;
-                }
-                else
-                {
-                    newRecord[newColName] = string.Empty;
-                }
-            }
-            record.Clear();
-            foreach (var kv in newRecord)
-            {
-                record[kv.Key] = kv.Value;
-            }
+            throw new ValidationException(
+                $"Renaming would leave more than one column named: {string.Join(", ", repeated)}", ValidationExceptionErrorCode.General);
         }
 
-        return Task.FromResult(records);
+        return new RowWork(renamed, record =>
+        {
+            var row = new Dictionary<string, string>(renamed.Count);
+            for (var i = 0; i < renamed.Count; i++)
+                row[renamed[i]] = record.GetValueOrDefault(headers[i], string.Empty);
+            return row;
+        });
     }
 }

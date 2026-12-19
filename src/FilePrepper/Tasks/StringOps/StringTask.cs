@@ -14,162 +14,55 @@ public class StringTask : BaseTask<StringOption>
             ? (Options.Columns ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             : [Options.Column];
 
-    protected override async Task<List<Dictionary<string, string>>> ProcessRecordsAsync(
-        List<Dictionary<string, string>> records)
+    protected override bool WorksRowByRow => true;
+
+    protected override RowWork PlanRows(IReadOnlyList<string> headers, IEnumerable<Dictionary<string, string>> rows)
     {
-        _logger.LogInformation("Starting String operation: {Mode}", Options.Mode);
-
-        var result = Options.Mode switch
+        _logger.LogInformation("String operation: {Mode}", Options.Mode);
+        var (output, make) = Operation();
+        return new RowWork(headers.Contains(output) ? headers : [.. headers, output], record =>
         {
-            StringMode.Substring => ApplySubstring(records),
-            StringMode.Concat => ApplyConcat(records),
-            StringMode.Replace => ApplyReplace(records),
-            StringMode.Trim => ApplyTrim(records),
-            StringMode.Upper => ApplyUpper(records),
-            StringMode.Lower => ApplyLower(records),
-            _ => throw new ArgumentException($"Unknown string mode: {Options.Mode}")
-        };
-
-        _logger.LogInformation("✓ String operation complete. Processed {Count} records", result.Count);
-        return await Task.FromResult(result);
+            record[output] = make(record);
+            return record;
+        });
     }
 
-    private List<Dictionary<string, string>> ApplySubstring(List<Dictionary<string, string>> records)
+    /// <summary>The column the operation writes and the value it gives a row.</summary>
+    private (string Output, Func<Dictionary<string, string>, string> Make) Operation()
     {
-        var outputCol = Options.OutputColumn ?? $"{Options.Column}_substring";
-        var startIdx = Options.StartIndex;
-        var length = Options.Length;
-
-        _logger.LogInformation("Extracting substring from column: {Column}, start: {Start}, length: {Length}",
-            Options.Column, startIdx, length?.ToString() ?? "end");
-
-        foreach (var record in records)
+        var source = Options.Column;
+        var output = Options.OutputColumn ?? source;
+        string Value(Dictionary<string, string> record) => record.GetValueOrDefault(source, string.Empty);
+        switch (Options.Mode)
         {
-            if (record.TryGetValue(Options.Column, out var value) && !string.IsNullOrEmpty(value))
-            {
-                try
+            case StringMode.Substring:
+                return (Options.OutputColumn ?? $"{source}_substring", record => Substring(Value(record), Options.StartIndex, Options.Length));
+            case StringMode.Concat:
+                var columns = Options.Columns!.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                return (Options.OutputColumn!, record =>
+                    string.Join(Options.Separator, columns.Select(column => record.GetValueOrDefault(column, string.Empty))));
+            case StringMode.Replace:
+                return (output, record => Value(record).Replace(Options.OldValue!, Options.NewValue ?? ""));
+            case StringMode.Trim:
+                return (output, record => Options.TrimMode switch
                 {
-                    if (startIdx < value.Length)
-                    {
-                        record[outputCol] = length.HasValue
-                            ? value.Substring(startIdx, Math.Min(length.Value, value.Length - startIdx))
-                            : value.Substring(startIdx);
-                    }
-                    else
-                    {
-                        record[outputCol] = "";
-                    }
-                }
-                catch
-                {
-                    record[outputCol] = "";
-                }
-            }
-            else
-            {
-                record[outputCol] = "";
-            }
+                    TrimMode.Both => Value(record).Trim(),
+                    TrimMode.Start => Value(record).TrimStart(),
+                    TrimMode.End => Value(record).TrimEnd(),
+                    _ => Value(record)
+                });
+            case StringMode.Upper:
+                return (output, record => Value(record).ToUpperInvariant());
+            case StringMode.Lower:
+                return (output, record => Value(record).ToLowerInvariant());
+            default:
+                throw new ArgumentException($"Unknown string mode: {Options.Mode}");
         }
-
-        return records;
     }
 
-    private List<Dictionary<string, string>> ApplyConcat(List<Dictionary<string, string>> records)
-    {
-        var columns = Options.Columns!.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        var separator = Options.Separator;
-        var outputCol = Options.OutputColumn!;
-
-        _logger.LogInformation("Concatenating {Count} columns with separator: '{Separator}'",
-            columns.Length, separator);
-
-        foreach (var record in records)
-        {
-            var values = columns
-                .Select(col => record.TryGetValue(col, out var val) ? val : "")
-                .ToArray();
-
-            record[outputCol] = string.Join(separator, values);
-        }
-
-        return records;
-    }
-
-    private List<Dictionary<string, string>> ApplyReplace(List<Dictionary<string, string>> records)
-    {
-        var outputCol = Options.OutputColumn ?? Options.Column;
-        var oldValue = Options.OldValue!;
-        var newValue = Options.NewValue ?? "";
-
-        _logger.LogInformation("Replacing '{Old}' with '{New}' in column: {Column}",
-            oldValue, newValue, Options.Column);
-
-        foreach (var record in records)
-        {
-            if (record.TryGetValue(Options.Column, out var value))
-            {
-                record[outputCol] = value.Replace(oldValue, newValue);
-            }
-        }
-
-        return records;
-    }
-
-    private List<Dictionary<string, string>> ApplyTrim(List<Dictionary<string, string>> records)
-    {
-        var outputCol = Options.OutputColumn ?? Options.Column;
-
-        _logger.LogInformation("Trimming column: {Column}, mode: {TrimMode}",
-            Options.Column, Options.TrimMode);
-
-        foreach (var record in records)
-        {
-            if (record.TryGetValue(Options.Column, out var value))
-            {
-                record[outputCol] = Options.TrimMode switch
-                {
-                    TrimMode.Both => value.Trim(),
-                    TrimMode.Start => value.TrimStart(),
-                    TrimMode.End => value.TrimEnd(),
-                    _ => value
-                };
-            }
-        }
-
-        return records;
-    }
-
-    private List<Dictionary<string, string>> ApplyUpper(List<Dictionary<string, string>> records)
-    {
-        var outputCol = Options.OutputColumn ?? Options.Column;
-
-        _logger.LogInformation("Converting to uppercase: {Column}", Options.Column);
-
-        foreach (var record in records)
-        {
-            if (record.TryGetValue(Options.Column, out var value))
-            {
-                record[outputCol] = value.ToUpperInvariant();
-            }
-        }
-
-        return records;
-    }
-
-    private List<Dictionary<string, string>> ApplyLower(List<Dictionary<string, string>> records)
-    {
-        var outputCol = Options.OutputColumn ?? Options.Column;
-
-        _logger.LogInformation("Converting to lowercase: {Column}", Options.Column);
-
-        foreach (var record in records)
-        {
-            if (record.TryGetValue(Options.Column, out var value))
-            {
-                record[outputCol] = value.ToLowerInvariant();
-            }
-        }
-
-        return records;
-    }
+    /// <summary>What there is of the part asked for; nothing when it starts outside the text or its length is negative.</summary>
+    private static string Substring(string value, int start, int? length) =>
+        start < 0 || start >= value.Length || length < 0
+            ? string.Empty
+            : value.Substring(start, Math.Min(length ?? int.MaxValue, value.Length - start));
 }

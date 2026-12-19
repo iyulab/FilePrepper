@@ -15,10 +15,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **`drop-duplicates` no longer drops a row that only looks like another once its cells are joined.** Rows were compared as their cells
   joined with `|`, so `a|b, c` and `a, b|c` were one row and the second was lost. `DataPipeline.DropDuplicates` did the same.
-- **`filter-rows`, `expression`, `conditional` and `one-hot-encoding` pass a delimited file through a row at a time.** They look at one
+- **`rename-columns` refuses a new name that another column has.** The two became one column and the values of one were lost, with
+  success reported. Names may still be swapped.
+- **The commands that make one row from one row pass a delimited file through a row at a time**: `filter-rows`, `expression`,
+  `conditional`, `one-hot-encoding`, `add-columns`, `remove-columns`, `rename-columns`, `reorder-columns`, `replace`, `string`,
+  `convert-type` and `clean`. They look at one
   row to make one row and held the whole table: 2,000,000 rows of 8 columns (78 MB) took 1.8 to 3.1 GB. The output replaces an
   existing file only when it is complete. A cell that a short row does not have reads as an empty one, as in the other commands, and a
-  column name in a condition or an expression that the file does not have is an error also when the file has no rows.
+  column name in a condition or an expression that the file does not have is an error also when the file has no rows. `reorder-columns`
+  no longer writes a line of column numbers on top of a file that has no header line.
 - **A horizontal `merge` by key reads its first file row by row and writes each joined row at once.** It held every file and the
   result, some 100 bytes a cell: 300,000 rows of 120 columns with 80 more joined on passed 9 GB. The other files are still held, to be
   looked up by key, so the large table goes first. The output replaces an existing file only when it is complete.
