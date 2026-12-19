@@ -1,4 +1,5 @@
 using FilePrepper.Tasks;
+using FilePrepper.Tasks.FillMissingValues;
 using FilePrepper.Tasks.NormalizeData;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -28,6 +29,13 @@ public sealed class CellsLeftWrongTests : IDisposable
             TargetColumns = columns,
             Method = method,
         }));
+
+    private Task<bool> Fill(FillMissingValuesOption options, params string[] lines)
+    {
+        options.InputPath = Input(lines);
+        options.OutputPath = Out;
+        return new FillMissingValuesTask(NullLogger<FillMissingValuesTask>.Instance).ExecuteAsync(new TaskContext(options));
+    }
 
     [Fact]
     public async Task Normalize_does_not_leave_a_number_raw_because_another_column_of_its_row_is_empty()
@@ -63,5 +71,55 @@ public sealed class CellsLeftWrongTests : IDisposable
 
         Assert.Contains("'a'", refusal.Message);
         Assert.False(File.Exists(Out));
+    }
+
+    [Fact]
+    public async Task Interpolation_starts_from_a_zero_in_the_first_row()
+    {
+        // The gap was left empty: (row 0, value 0) was taken for "no value before it".
+        Assert.True(await Fill(new() { FillMethods = [new() { ColumnName = "a", Method = FillMethod.LinearInterpolation }] },
+            "k,a", "1,0", "2,", "3,", "4,3"));
+
+        Assert.Equal(["k,a", "1,0", "2,1", "3,2", "4,3"], File.ReadAllLines(Out));
+    }
+
+    [Fact]
+    public async Task Filling_into_a_new_column_keeps_the_one_it_came_from()
+    {
+        Assert.True(await Fill(new()
+        {
+            FillMethods = [new() { ColumnName = "a", Method = FillMethod.Mean }, new() { ColumnName = "b", Method = FillMethod.ForwardFill }],
+            AppendToSource = true,
+            OutputColumnTemplate = "{column}_filled",
+        }, "a,b", "1,x", ",", "3,y"));
+
+        Assert.Equal(["a,b,a_filled,b_filled", "1,x,1,x", ",,2,x", "3,y,3,y"], File.ReadAllLines(Out));
+    }
+
+    [Theory]
+    [InlineData("b")] // a column the file has
+    [InlineData("filled")] // one name for two columns
+    public async Task Filling_into_a_column_that_is_taken_is_refused(string template)
+    {
+        await Assert.ThrowsAsync<ValidationException>(() => Fill(new()
+        {
+            FillMethods = [new() { ColumnName = "a", Method = FillMethod.Mean }, new() { ColumnName = "b", Method = FillMethod.Mean }],
+            AppendToSource = true,
+            OutputColumnTemplate = template,
+        }, "a,b", "1,2", ",3"));
+
+        Assert.False(File.Exists(Out));
+    }
+
+    [Fact]
+    public async Task An_output_column_without_append_to_source_is_refused()
+    {
+        var refusal = await Assert.ThrowsAsync<ValidationException>(() => Fill(new()
+        {
+            FillMethods = [new() { ColumnName = "a", Method = FillMethod.Mean }],
+            OutputColumnTemplate = "{column}_filled",
+        }, "a,b", "1,2", ",3"));
+
+        Assert.Contains("AppendToSource", refusal.Message);
     }
 }

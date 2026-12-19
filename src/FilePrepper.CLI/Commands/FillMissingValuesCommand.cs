@@ -1,4 +1,4 @@
-﻿using System.CommandLine;
+using System.CommandLine;
 using FilePrepper.Tasks;
 using FilePrepper.Tasks.FillMissingValues;
 using Microsoft.Extensions.Logging;
@@ -20,8 +20,8 @@ public class FillMissingValuesCommand : BaseCommand
         _inputOption = new Option<string>("--input", new[] { "-i" }) { Description = "Input file path", Required = true };
         _outputOption = new Option<string>("--output", new[] { "-o" }) { Description = "Output file path", Required = true };
         _methodsOption = new Option<string[]>("--methods", new[] { "-m" }) { Description = "Fill methods in format column:method[:value] (e.g. Age:Mean or Score:FixedValue:0)", CustomParser = result => ListOption.Split(result), Required = true };
-        _appendOption = new Option<bool>("--append-to-source") { Description = "Append to source", DefaultValueFactory = _ => false };
-        _templateOption = new Option<string?>("--output-column") { Description = "Output column template" };
+        _appendOption = new Option<bool>("--append-to-source") { Description = "Keep each column as it is and add the filled one after the others", DefaultValueFactory = _ => false };
+        _templateOption = new Option<string?>("--output-column") { Description = "Name of an added column (with --append-to-source); {column} is replaced, e.g. {column}_filled" };
 
         Add(_inputOption);
         Add(_outputOption);

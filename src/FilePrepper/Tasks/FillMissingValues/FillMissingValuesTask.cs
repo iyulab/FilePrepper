@@ -10,12 +10,42 @@ public class FillMissingValuesTask : BaseTask<FillMissingValuesOption>
     protected override async Task<List<Dictionary<string, string>>> ProcessRecordsAsync(
         List<Dictionary<string, string>> records)
     {
+        var targets = TargetColumns();
         foreach (var fillMethod in Options.FillMethods)
         {
-            await FillMissingValuesForColumn(records, fillMethod);
+            var target = targets[fillMethod.ColumnName];
+            if (target != fillMethod.ColumnName)
+            {
+                foreach (var record in records)
+                    record.TryAdd(target, record.GetValueOrDefault(fillMethod.ColumnName, string.Empty));
+            }
+
+            await FillMissingValuesForColumn(records, new ColumnFillMethod
+            {
+                ColumnName = target,
+                Method = fillMethod.Method,
+                FixedValue = fillMethod.FixedValue,
+            });
         }
 
         return records;
+    }
+
+    /// <summary>The column each filled column is written to: itself, or a new one beside it.</summary>
+    private Dictionary<string, string> TargetColumns()
+    {
+        var targets = Options.FillMethods.Select(method => method.ColumnName).Distinct(StringComparer.Ordinal).ToDictionary(
+            column => column, column => Options.AppendToSource ? Options.OutputColumnTemplate!.Replace("{column}", column) : column);
+        var taken = targets.Values
+            .GroupBy(target => target, StringComparer.Ordinal)
+            .Where(made => Options.AppendToSource && (made.Count() > 1 || _originalHeaders.Contains(made.Key, StringComparer.Ordinal)))
+            .Select(made => made.Key)
+            .ToList();
+        return taken.Count == 0
+            ? targets
+            : throw new ValidationException(
+                $"The filled column cannot be named {string.Join(", ", taken.Select(name => $"'{name}'"))}: another column has that name. " +
+                "Put {column} in the output column template.", ValidationExceptionErrorCode.General);
     }
 
     private async Task FillMissingValuesForColumn(
@@ -229,25 +259,20 @@ public class FillMissingValuesTask : BaseTask<FillMissingValuesOption>
             }
         }
 
-        // 각 missing value에 대해 보간 수행
+        var next = 0; // the first number after the row
         for (int i = 0; i < records.Count; i++)
         {
-            var currentValue = records[i].GetValueOrDefault(fillMethod.ColumnName);
-            if (!string.IsNullOrWhiteSpace(currentValue) && NumberText.TryParse(currentValue, out _))
+            if (next < numericValues.Count && numericValues[next].Index == i)
             {
+                next++;
                 continue;
             }
 
-            // 현재 위치 기준으로 가장 가까운 앞뒤 숫자값 찾기
-            var prevValue = numericValues.LastOrDefault(x => x.Index < i);
-            var nextValue = numericValues.FirstOrDefault(x => x.Index > i);
-
-            if (prevValue != default && nextValue != default)
+            if (next > 0 && next < numericValues.Count)
             {
-                // 보간 수행
-                var ratio = (double)(i - prevValue.Index) / (nextValue.Index - prevValue.Index);
-                var interpolated = prevValue.Value + (nextValue.Value - prevValue.Value) * ratio;
-                records[i][fillMethod.ColumnName] = interpolated.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                var (before, after) = (numericValues[next - 1], numericValues[next]);
+                var ratio = (double)(i - before.Index) / (after.Index - before.Index);
+                records[i][fillMethod.ColumnName] = NumberText.Format(before.Value + (after.Value - before.Value) * ratio);
             }
             else
             {
@@ -257,38 +282,6 @@ public class FillMissingValuesTask : BaseTask<FillMissingValuesOption>
         }
 
         return Task.CompletedTask;
-    }
-
-    private int FindPreviousValidIndex(
-        List<Dictionary<string, string>> records,
-        string columnName,
-        int currentIndex)
-    {
-        for (int i = currentIndex - 1; i >= 0; i--)
-        {
-            var value = records[i].GetValueOrDefault(columnName);
-            if (!string.IsNullOrWhiteSpace(value) && NumberText.TryParse(value, out _))
-            {
-                return i;
-            }
-        }
-        return -1;
-    }
-
-    private int FindNextValidIndex(
-        List<Dictionary<string, string>> records,
-        string columnName,
-        int currentIndex)
-    {
-        for (int i = currentIndex + 1; i < records.Count; i++)
-        {
-            var value = records[i].GetValueOrDefault(columnName);
-            if (!string.IsNullOrWhiteSpace(value) && NumberText.TryParse(value, out _))
-            {
-                return i;
-            }
-        }
-        return -1;
     }
 
     private Task FillWithDefaultValue(

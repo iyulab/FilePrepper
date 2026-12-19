@@ -210,8 +210,8 @@ fileprepper fill-missing --input <input> --output <output> --methods <methods> [
 | Option | Description |
 |--------|-------------|
 | `-m`, `--methods` `<methods>` | Fill methods in format column:method[:value] (e.g. Age:Mean or Score:FixedValue:0) (required) |
-| `--append-to-source` | Append to source |
-| `--output-column` `<output-column>` | Output column template |
+| `--append-to-source` | Keep each column as it is and add the filled one after the others |
+| `--output-column` `<output-column>` | Name of an added column (with --append-to-source); {column} is replaced, e.g. {column}_filled |
 
 #### drop-duplicates
 

@@ -1,4 +1,4 @@
-﻿namespace FilePrepper.Tasks.FillMissingValues;
+namespace FilePrepper.Tasks.FillMissingValues;
 
 public enum FillMethod
 {
@@ -68,6 +68,10 @@ public class FillMissingValuesOption : BaseColumnOption, IDefaultValueOption, IA
         if (AppendToSource && string.IsNullOrWhiteSpace(OutputColumnTemplate))
         {
             errors.Add("OutputColumnTemplate is required when AppendToSource is true");
+        }
+        else if (!AppendToSource && !string.IsNullOrWhiteSpace(OutputColumnTemplate))
+        {
+            errors.Add("OutputColumnTemplate names the column that AppendToSource adds; without it the column is filled in place");
         }
 
         return [.. errors];
