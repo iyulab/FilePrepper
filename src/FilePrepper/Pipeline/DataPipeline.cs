@@ -843,12 +843,13 @@ public class DataPipeline
     }
 
     /// <summary>
-    /// Replace whole cells by their text: a code that stands for "unknown" by an empty cell, several spellings by one. The CLI's
+    /// Replace whole cells by what they hold: a code that stands for "unknown" by an empty cell, several spellings by one. The CLI's
     /// <c>replace</c> does the same.
     /// </summary>
     /// <param name="columns">Columns to look in.</param>
-    /// <param name="replacements">What a cell holds, as it is written (<c>99</c> and <c>99.0</c> are two texts, and case counts), and what it
-    /// becomes; an empty text makes the cell missing. Each cell is replaced at most once.</param>
+    /// <param name="replacements">What a cell holds and what it becomes; an empty text makes the cell missing. A number stands for every
+    /// spelling of it (<c>99</c> is also <c>99.0</c>) unless that spelling is listed itself or begins with a zero (<c>007</c> is a code, not 7);
+    /// any other text is compared as it is written, case included. Each cell is replaced at most once.</param>
     /// <returns>DataPipeline for chaining</returns>
     /// <exception cref="ArgumentException">A column is not one of the pipeline's, or there is nothing to replace.</exception>
     public DataPipeline ReplaceValues(string[] columns, IReadOnlyDictionary<string, string> replacements)
@@ -862,10 +863,10 @@ public class DataPipeline
             throw new ArgumentException($"Not a column: {string.Join(", ", unknown)} (columns: {string.Join(", ", _columnNames)}).", nameof(columns));
 
         var byColumn = columns.Distinct(StringComparer.Ordinal)
-            .Select(c => new ColumnReplaceMethod { ColumnName = c, Replacements = new(replacements, StringComparer.Ordinal) }).ToList();
+            .Select(c => new ColumnReplaceMethod { ColumnName = c, Replacements = new(replacements, StringComparer.Ordinal) }.Replacer()).ToList();
         foreach (var row in _rows)
-            foreach (var column in byColumn)
-                column.ApplyTo(row);
+            foreach (var replace in byColumn)
+                replace(row);
 
         return this;
     }

@@ -17,14 +17,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `reorder-columns`, `normalize`, `one-hot-encoding`, `stats`, `window`, `clean`, `drop-duplicates`, and the same lists of the tasks' options in code.
   A pattern that reaches no column is refused like a mistyped name. The other commands do not read patterns and refuse one as a name that is not
   there. `ColumnSelector` (`FilePrepper.Utils`) is the same reading for a program of yours.
-- **`DataPipeline.ReplaceValues`** replaces whole cells of the named columns by their text, as the `replace` command does: a code that stands
-  for "unknown" becomes an empty cell, several spellings become one. A column the pipeline does not have is refused.
+- **`DataPipeline.ReplaceValues`** replaces whole cells of the named columns, as the `replace` command does: a code that stands for "unknown"
+  becomes an empty cell, several spellings become one. A column the pipeline does not have is refused.
 
 ### Changed
 
 - **Breaking: `DataPipeline.Join` names a column both tables have `value_2`**, as the `merge` command does, where it was `value_right`. To keep the old
   name, rename the column after the join, or give `rightPrefix`.
 - `DataPipeline.Join` refuses a name in `selectColumns` that the right table does not have; the column was left out of matched rows and empty in the others.
+- **Breaking: `replace` finds a number however it is spelled.** A value to replace that is a number (`99`) also replaces `99.0` and `9.9e1`,
+  which were left as they were: a column of whole numbers with gaps is often written with decimals by the program that saved it, so a code
+  replaced in one file stayed in the next. A spelling listed itself comes first, a number written with a leading zero (`007`) is still
+  compared as text, and so is everything that is not a number. To keep one spelling apart, list it with itself as the replacement.
 - **Breaking: `remove-constants --report-only` writes no file.** It asked for an `--output` and wrote a copy of the input there; it now needs none, and
   writes none when one is given. `--output` is still required otherwise.
 - `remove-constants` reads a delimited file a row at a time instead of holding it.

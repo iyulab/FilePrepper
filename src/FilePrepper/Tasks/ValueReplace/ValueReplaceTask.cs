@@ -12,10 +12,11 @@ public class ValueReplaceTask : BaseTask<ValueReplaceOption>
 
     protected override RowWork PlanRows(IReadOnlyList<string> headers, IEnumerable<Dictionary<string, string>> rows)
     {
+        var replacers = Options.ReplaceMethods.Select(method => method.Replacer()).ToList();
         return new RowWork(headers, record =>
         {
-            foreach (var method in Options.ReplaceMethods)
-                method.ApplyTo(record);
+            foreach (var replace in replacers)
+                replace(record);
 
             return record;
         });
