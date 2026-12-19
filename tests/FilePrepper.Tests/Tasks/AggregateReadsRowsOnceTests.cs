@@ -9,6 +9,7 @@ namespace FilePrepper.Tests.Tasks;
 /// <c>aggregate</c> held every cell of its input, about 1 KB a row, so a child table of some ten million rows did not fit in
 /// memory whatever the number of groups. It now keeps running values per group.
 /// </summary>
+[Collection(nameof(MeasuresMemory))]
 public class AggregateReadsRowsOnceTests : TaskBaseTest<AggregateTask>
 {
     public AggregateReadsRowsOnceTests(ITestOutputHelper output) : base(output)
