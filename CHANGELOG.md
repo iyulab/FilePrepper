@@ -14,6 +14,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A horizontal `merge` by key keeps both columns when the files share a column name.** With `-k` the right file's values were
+  written over the left file's, and a left row with no match lost its value to an empty cell, with exit code 0; with `-m` every row
+  opened another column (`amount_2`, `amount_3`, …). The right file's column is now named `amount_2`, as in a merge without keys.
+- `merge` by several key columns no longer joins rows whose values only look alike when put together (`a|b`,`c` and `a`,`b|c`).
+- `merge -j Left` (or `Full`) with a right file that has a header and no rows gives that file's columns, empty, instead of leaving them out.
+- `merge -m left:right -j Right` (or `Full`) keeps the key of a right row with no match; the cell came out empty unless an output name was given.
 - **`aggregate`'s `Count` counts the cells that hold something, and is 0 for a group with none.** It counted only cells that read
   as numbers, so a count of a date or a name column (`OrderDate:Count:Orders`, as the guide shows) came out empty, and a group
   whose cells were all empty got an empty cell rather than 0. It now counts every non-empty cell, as a count of rows with a value
