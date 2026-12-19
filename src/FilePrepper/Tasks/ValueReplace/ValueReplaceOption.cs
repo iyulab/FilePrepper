@@ -14,7 +14,7 @@ public class ColumnReplaceMethod
     /// </summary>
     internal Action<Dictionary<string, string>> Replacer()
     {
-        var byNumber = new Dictionary<double, string>();
+        var byNumber = new Dictionary<(decimal, double), string>();
         foreach (var (text, replacement) in Replacements)
             if (IsQuantity(text, out var number))
                 byNumber.TryAdd(number, replacement);
@@ -29,12 +29,17 @@ public class ColumnReplaceMethod
         };
     }
 
-    // A number, unless it is written with a leading zero: 007 and 7 are two codes, not one quantity.
-    private static bool IsQuantity(string text, out double number)
+    // A number, unless it is written with a leading zero: 007 and 7 are two codes, not one quantity. The decimal keeps apart long
+    // identifiers that are one double, and the double keeps apart small numbers that are one decimal (1e-30 and 0).
+    private static bool IsQuantity(string text, out (decimal, double) number)
     {
         var digits = text.AsSpan().Trim().TrimStart("+-");
-        number = 0;
-        return !(digits.Length > 1 && digits[0] == '0' && char.IsAsciiDigit(digits[1])) && NumberText.TryParse(text, out number);
+        number = default;
+        if ((digits.Length > 1 && digits[0] == '0' && char.IsAsciiDigit(digits[1]))
+            || !NumberText.TryParseDecimal(text, out var exact) || !NumberText.TryParse(text, out var value))
+            return false;
+        number = (exact, value);
+        return true;
     }
 }
 
