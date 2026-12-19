@@ -55,6 +55,7 @@ DataPipeline RenameColumn(string oldName, string newName)
 DataPipeline FilterRows(Func<Dictionary<string, string>, bool> predicate)
 DataPipeline Normalize(string[] columns, NormalizationMethod method, double minValue = 0, double maxValue = 1)
 DataPipeline FillMissing(string[] columns, FillMethod method, string? constantValue = null)
+DataPipeline ReplaceValues(string[] columns, IReadOnlyDictionary<string, string> replacements)
 
 // NEW in v0.4.4: Advanced Analytics
 GroupedDataPipeline GroupBy(string keyColumn)
