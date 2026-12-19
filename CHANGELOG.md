@@ -29,6 +29,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `DataPipeline.Join` refuses a name in `selectColumns` that the right table does not have; the column was left out of matched rows and empty in the others.
 - **Breaking: `remove-constants --report-only` writes no file.** It asked for an `--output` and wrote a copy of the input there; it now needs none, and
   writes none when one is given. `--output` is still required otherwise.
+- **Breaking: `fill-missing --output-column` without `--append-to-source` is refused**; it was ignored. Leave it out to fill in place, or add
+  `--append-to-source` for a column beside it.
 - **Breaking:** `CsvUtils.ParseNumericColumns` and `CsvUtils.ValidateNumericColumns` are gone; nothing used them. `CsvUtils.TryParseNumeric` reads one cell.
 - `remove-constants` reads a delimited file a row at a time instead of holding it.
 - `fill-missing`, `scale`, `normalize`, `extract-date`, `datetime` and `column-interaction` do too: 2,000,000 rows of 8 columns (80 MB) took 1.8 to 2.0 GB
@@ -41,7 +43,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`column-interaction --expression` reads `$10` as the tenth source column**, not as the first followed by a 0. A number past the last source column is
   refused by name.
 - **`fill-missing --append-to-source` adds the filled column**, named by `--output-column` (`{column}_filled`), and leaves the one it came from. Both options
-  were accepted and ignored, and the column was filled in place. A name that another column has is refused, and so is `--output-column` alone.
+  were accepted and ignored, and the column was filled in place. A name that another column has is refused.
 - **`fill-missing` with `LinearInterpolation` fills a gap after a 0 in the first row**; the gap was left empty. It no longer searches the whole column for
   each gap.
 - **`normalize` no longer leaves a number as it was because another column of its row is empty.** With two columns or more, a row that had no number
