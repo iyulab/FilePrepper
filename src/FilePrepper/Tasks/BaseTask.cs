@@ -438,6 +438,15 @@ public abstract class BaseTask<TOption> : ITask
     protected virtual IEnumerable<string> GetRequiredColumns() =>
         Options is BaseColumnOption columnOption ? columnOption.TargetColumns : Array.Empty<string>();
 
+    /// <summary>
+    /// True for a task whose columns are a plain list of names: an entry of it may be a pattern (<see cref="ColumnSelector"/>), and the task
+    /// reads the list with <see cref="ColumnsNamed"/>. In any other task a pattern is a name like any other, and is not found.
+    /// </summary>
+    protected virtual bool TakesColumnPatterns => false;
+
+    /// <summary>The columns of the input that the names and patterns of a list reach; for use once the input was read.</summary>
+    protected IReadOnlyList<string> ColumnsNamed(IEnumerable<string>? entries) => ColumnSelector.Select(entries ?? [], _originalHeaders);
+
     private string[] MissingRequiredColumns(TaskContext context)
     {
         var required = GetRequiredColumns()
@@ -448,12 +457,16 @@ public abstract class BaseTask<TOption> : ITask
             return [];
 
         var headers = ColumnsOf(context.InputPath);
-        var missing = required.Where(column => !headers.Contains(column, StringComparer.Ordinal)).ToList();
+        var missing = TakesColumnPatterns
+            ? ColumnSelector.Unmatched(required, headers)
+            : [.. required.Where(column => !headers.Contains(column, StringComparer.Ordinal))];
         if (missing.Count == 0)
             return [];
 
         var shown = string.Join(", ", headers.Take(20)) + (headers.Count > 20 ? $", ... ({headers.Count} in all)" : string.Empty);
-        return [.. missing.Select(column => $"Column '{column}' not found in the input file (columns: {shown})")];
+        return [.. missing.Select(column => TakesColumnPatterns && ColumnSelector.IsPattern(column)
+            ? $"No column of the input file matches '{column}' (columns: {shown})"
+            : $"Column '{column}' not found in the input file (columns: {shown})")];
     }
 
     private IReadOnlyList<string> ColumnsOf(string path)
@@ -481,9 +494,11 @@ public abstract class BaseTask<TOption> : ITask
     protected void WarnOfNamesNotInTheInput(IEnumerable<string> names, string consequence)
     {
         var named = names.Distinct(StringComparer.Ordinal).ToList();
-        var absent = named.Where(name => !_originalHeaders.Contains(name, StringComparer.Ordinal)).ToList();
+        var absent = TakesColumnPatterns
+            ? ColumnSelector.Unmatched(named, _originalHeaders)
+            : [.. named.Where(name => !_originalHeaders.Contains(name, StringComparer.Ordinal))];
         NamedColumns = new NamedColumnsOutcome(_originalHeaders.Count,
-            [.. named.Where(name => _originalHeaders.Contains(name, StringComparer.Ordinal))], absent);
+            TakesColumnPatterns ? ColumnsNamed(named) : [.. named.Where(name => _originalHeaders.Contains(name, StringComparer.Ordinal))], absent);
         if (absent.Count > 0)
         {
             _logger.LogWarning("Not a column of the input: {Names} ({Consequence}). Columns: {Columns}",

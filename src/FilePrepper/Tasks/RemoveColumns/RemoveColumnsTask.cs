@@ -9,6 +9,8 @@ public class RemoveColumnsTask : BaseTask<RemoveColumnsOption>
     /// <summary>The named columns must exist unless <c>IgnoreMissingColumns</c> is set.</summary>
     protected override IEnumerable<string> GetRequiredColumns() => Options.IgnoreMissingColumns ? [] : Options.RemoveColumns;
 
+    protected override bool TakesColumnPatterns => true;
+
     protected override bool WorksRowByRow => true;
 
     protected override RowWork PlanRows(IReadOnlyList<string> headers, IEnumerable<Dictionary<string, string>> rows)
@@ -17,9 +19,10 @@ public class RemoveColumnsTask : BaseTask<RemoveColumnsOption>
         // but a mistyped name leaves the column in the file, so the names that matched nothing are said.
         WarnOfNamesNotInTheInput(Options.RemoveColumns, "nothing to remove");
 
-        return new RowWork(headers.Except(Options.RemoveColumns).ToList(), record =>
+        var removed = ColumnsNamed(Options.RemoveColumns);
+        return new RowWork(headers.Except(removed).ToList(), record =>
         {
-            foreach (var column in Options.RemoveColumns)
+            foreach (var column in removed)
                 record.Remove(column);
             return record;
         });

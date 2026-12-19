@@ -18,7 +18,7 @@ public class RemoveColumnsCommand : BaseCommand
     {
         _inputOption = new Option<string>("--input", new[] { "-i" }) { Description = "Input file path", Required = true };
         _outputOption = new Option<string>("--output", new[] { "-o" }) { Description = "Output file path", Required = true };
-        _columnsOption = new Option<string[]>("--columns", new[] { "-c" }) { Description = "Columns to remove", CustomParser = result => ListOption.Split(result), Required = true };
+        _columnsOption = new Option<string[]>("--columns", new[] { "-c" }) { Description = "Columns to remove, by name or pattern (*_delta)", CustomParser = result => ListOption.Split(result), Required = true };
 
         Add(_inputOption);
         Add(_outputOption);

@@ -10,6 +10,8 @@ public class NormalizeDataTask : BaseTask<NormalizeDataOption>
     {
     }
 
+    protected override bool TakesColumnPatterns => true;
+
     protected override Task<List<Dictionary<string, string>>> ProcessRecordsAsync(
         List<Dictionary<string, string>> records)
     {
@@ -20,7 +22,7 @@ public class NormalizeDataTask : BaseTask<NormalizeDataOption>
             ? new HashSet<string>()
             : new HashSet<string>(firstRecord.Keys);
 
-        var numericCols = Options.TargetColumns
+        var numericCols = ColumnsNamed(Options.TargetColumns)
             .Where(c => existingHeaders.Contains(c))
             .ToArray();
 

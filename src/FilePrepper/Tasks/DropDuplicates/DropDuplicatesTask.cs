@@ -7,6 +7,8 @@ public class DropDuplicatesTask : BaseTask<DropDuplicatesOption>
     {
     }
 
+    protected override bool TakesColumnPatterns => true;
+
     protected override Task<List<Dictionary<string, string>>> ProcessRecordsAsync(
         List<Dictionary<string, string>> records)
     {
@@ -60,7 +62,7 @@ public class DropDuplicatesTask : BaseTask<DropDuplicatesOption>
             return allColumns;
         }
 
-        return Options.TargetColumns;
+        return ColumnsNamed(Options.TargetColumns);
     }
 
     protected override IEnumerable<string> GetRequiredColumns()

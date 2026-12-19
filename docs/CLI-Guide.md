@@ -29,6 +29,16 @@ Input and output are `-i, --input` and `-o, --output` on every command (`merge` 
 
 An option that takes a list (`--columns a,b`) may also be given more than once (`--columns a --columns b`); every occurrence counts, in the order given.
 
+### Columns by pattern
+
+The list of columns of `remove-columns`, `reorder-columns`, `normalize`, `one-hot-encoding`, `stats`, `window`, `clean` and `drop-duplicates` takes patterns beside names: `*` is any run of characters, `?` is one, and case counts. A pattern gives its columns in the file's order.
+
+```bash
+fileprepper remove-columns -i wide.csv -o out.csv -c "*_delta,sensor_0?,notes"
+```
+
+A pattern that reaches no column is refused, as a name that is not there is. A column whose own name is written is that column (`Smokes?`); `\*` and `\?` are the characters themselves. Quote a pattern, or the shell may expand it into file names.
+
 ## Supported File Formats
 
 - **CSV** (.csv) - Comma-Separated Values (a file named `.csv` whose header holds `;`, a tab or `|` and no comma, with the same count on every line, is read with that delimiter; output is always comma-separated)
@@ -281,7 +291,7 @@ fileprepper remove-columns --input <input> --output <output> --columns <columns>
 
 | Option | Description |
 |--------|-------------|
-| `-c`, `--columns` `<columns>` | Columns to remove (required) |
+| `-c`, `--columns` `<columns>` | Columns to remove, by name or pattern (*_delta) (required) |
 | `--ignore-missing` | Skip a name that is not a column of the input, with a warning, instead of failing |
 
 #### rename-columns
@@ -307,7 +317,7 @@ fileprepper reorder-columns --input <input> --output <output> --order <order> [o
 
 | Option | Description |
 |--------|-------------|
-| `--order` `<order>` | Desired column order (required) |
+| `--order` `<order>` | Desired column order, by name or pattern (*_delta) (required) |
 | `--ignore-missing` | Skip a name that is not a column of the input, with a warning, instead of failing |
 
 #### column-interaction

@@ -14,11 +14,13 @@ public class CSVCleanerTask : BaseTask<CSVCleanerOption>
 
     protected override IEnumerable<string> GetRequiredColumns() => Options.TargetColumns;
 
+    protected override bool TakesColumnPatterns => true;
+
     protected override bool WorksRowByRow => true;
 
     protected override RowWork PlanRows(IReadOnlyList<string> headers, IEnumerable<Dictionary<string, string>> rows)
     {
-        var columnsToClean = (Options.TargetColumns.Count > 0 ? Options.TargetColumns : headers).ToHashSet();
+        var columnsToClean = (Options.TargetColumns.Count > 0 ? ColumnsNamed(Options.TargetColumns) : headers).ToHashSet();
         _logger.LogInformation("Cleaning {Count} column(s)", columnsToClean.Count);
 
         long totalCleaned = 0;

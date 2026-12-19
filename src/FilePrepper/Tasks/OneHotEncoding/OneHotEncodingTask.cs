@@ -11,6 +11,8 @@ public class OneHotEncodingTask : BaseTask<OneHotEncodingOption>
 
     protected override bool ColumnsDependOnTheRows => true;
 
+    protected override bool TakesColumnPatterns => true;
+
     protected override bool WorksRowByRow => true;
 
     protected override RowWork PlanRows(IReadOnlyList<string> headers, IEnumerable<Dictionary<string, string>> rows)
@@ -44,7 +46,7 @@ public class OneHotEncodingTask : BaseTask<OneHotEncodingOption>
     /// <summary>The categories of each target column that get a column of their own ("Color" = "Red" gives "Color_Red").</summary>
     private Dictionary<string, List<(string Category, string Column)>> CategoriesOf(IEnumerable<Dictionary<string, string>> rows)
     {
-        var seen = Options.TargetColumns.Distinct().ToDictionary(column => column, _ => new HashSet<string>(StringComparer.Ordinal));
+        var seen = ColumnsNamed(Options.TargetColumns).ToDictionary(column => column, _ => new HashSet<string>(StringComparer.Ordinal));
         foreach (var row in rows)
         {
             foreach (var (column, values) in seen)
@@ -59,29 +61,5 @@ public class OneHotEncodingTask : BaseTask<OneHotEncodingOption>
             .Skip(Options.DropFirst ? 1 : 0)
             .Select(category => (category, $"{column.Key}_{category}"))
             .ToList());
-    }
-
-    protected override IEnumerable<string> GetRequiredColumns()
-    {
-        // In many use cases, we don't want to forcibly fail if these columns are missing,
-        // but if you do, you could return Options.TargetColumns.
-        return Options.TargetColumns;
-    }
-
-    protected override string[] ValidateTaskSpecific(TaskContext context)
-    {
-        var errors = new List<string>();
-        var headers = GetFileHeaders(context.InputPath);
-
-        // 타겟 컬럼 존재 여부 검증
-        foreach (var column in Options.TargetColumns)
-        {
-            if (!headers.Contains(column))
-            {
-                errors.Add($"Target column '{column}' not found in file");
-            }
-        }
-
-        return [.. errors];
     }
 }
