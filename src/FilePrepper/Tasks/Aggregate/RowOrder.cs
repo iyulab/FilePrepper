@@ -11,7 +11,7 @@ internal sealed class RowOrder
 
     public bool Dates { get; private set; } = true;
 
-    /// <summary>Where a row with this cell stands; null for an empty cell, which stands after every other.</summary>
+    /// <summary>Where a row with this cell stands; null for an empty cell, which has no place in the order.</summary>
     public Position? Read(string cell)
     {
         if (string.IsNullOrWhiteSpace(cell))
@@ -27,7 +27,10 @@ internal sealed class RowOrder
     public readonly record struct Position(double Number, DateTime Date, string Text);
 }
 
-/// <summary>The first and the last cell of a group. Cells that tie stay in the order they came.</summary>
+/// <summary>
+/// The first and the last cell of a group. Cells that tie stay in the order they came. A row whose place is not known is neither while
+/// the group has one whose place is; a group with none goes by the order its rows came.
+/// </summary>
 internal sealed class FirstAndLast
 {
     private Ends<double> _byNumber;
@@ -54,7 +57,7 @@ internal sealed class FirstAndLast
 
     public string? First(RowOrder? order) => Placed(order).First ?? _firstUnplaced;
 
-    public string? Last(RowOrder? order) => _lastUnplaced ?? Placed(order).Last;
+    public string? Last(RowOrder? order) => Placed(order).Last ?? _lastUnplaced;
 
     private (string? First, string? Last) Placed(RowOrder? order) => order switch
     {

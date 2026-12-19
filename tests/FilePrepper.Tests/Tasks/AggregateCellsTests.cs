@@ -93,14 +93,23 @@ public class AggregateCellsTests : TaskBaseTest<AggregateTask>
     [Fact]
     public void An_order_column_says_which_row_is_first_and_last()
     {
-        // By number (10 after 9, which text order would not give), by date, and with an empty order cell last.
+        // By number (10 after 9, which text order would not give), by date, and a row with an empty order cell is neither.
         string[] byNumber = ["g,t,v", "a,10,late", "a,9,early", "a,,unordered"];
         Assert.Equal(["g,total", "a,early"], Run(["g"], byNumber, AggregationMethod.First, orderBy: "t"));
-        Assert.Equal(["g,total", "a,unordered"], Run(["g"], byNumber, AggregationMethod.Last, orderBy: "t"));
+        Assert.Equal(["g,total", "a,late"], Run(["g"], byNumber, AggregationMethod.Last, orderBy: "t"));
 
         string[] byDate = ["g,t,v", "a,2026-02-01,second", "a,2026-01-15,first"];
         Assert.Equal(["g,total", "a,first"], Run(["g"], byDate, AggregationMethod.First, orderBy: "t"));
         Assert.Equal(["g,total", "a,second"], Run(["g"], byDate, AggregationMethod.Last, orderBy: "t"));
+    }
+
+    [Fact]
+    public void A_group_with_no_order_cell_at_all_goes_by_the_files_order()
+    {
+        string[] lines = ["g,t,v", "a,,one", "a,,two", "b,3,three", "b,,four"];
+
+        Assert.Equal(["g,total", "a,one", "b,three"], Run(["g"], lines, AggregationMethod.First, orderBy: "t"));
+        Assert.Equal(["g,total", "a,two", "b,three"], Run(["g"], lines, AggregationMethod.Last, orderBy: "t"));
     }
 
     [Fact]

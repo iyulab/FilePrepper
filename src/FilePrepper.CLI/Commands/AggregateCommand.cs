@@ -35,7 +35,7 @@ public class AggregateCommand : BaseCommand
 
         _templateOption = new Option<string?>("--output-column") { Description = "Output column name template when appending" };
 
-        _orderByOption = new Option<string?>("--order-by") { Description = "Column whose order says which row of a group is First and Last (numbers, dates or text; rows with an empty cell come last). Without it: the file's order" };
+        _orderByOption = new Option<string?>("--order-by") { Description = "Column whose order says which row of a group is First and Last (numbers, dates or text; a row with an empty cell is neither, unless its whole group has none). Without it: the file's order" };
 
         Add(_inputOption);
         Add(_outputOption);
