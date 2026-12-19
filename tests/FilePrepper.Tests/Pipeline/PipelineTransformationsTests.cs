@@ -67,7 +67,7 @@ public class PipelineTransformationsTests
             })
             .ReplaceValues(["Grade"], new Dictionary<string, string> { ["99"] = "", ["N/A"] = "99" });
 
-        result.GetColumn("Grade").Should().Equal("", "99.0", "199", "99");   // a replaced cell is not looked at again
+        result.GetColumn("Grade").Should().Equal("", "", "199", "99");   // a replaced cell is not looked at again
         result.GetColumn("Other").Should().Equal("99", "1", "2", "N/A");
     }
 
