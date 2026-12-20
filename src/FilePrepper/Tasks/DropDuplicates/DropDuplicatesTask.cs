@@ -1,5 +1,4 @@
-﻿namespace FilePrepper.Tasks.DropDuplicates;
-
+namespace FilePrepper.Tasks.DropDuplicates;
 
 public class DropDuplicatesTask : BaseTask<DropDuplicatesOption>
 {
@@ -9,60 +8,37 @@ public class DropDuplicatesTask : BaseTask<DropDuplicatesOption>
 
     protected override bool TakesColumnPatterns => true;
 
-    protected override Task<List<Dictionary<string, string>>> ProcessRecordsAsync(
-        List<Dictionary<string, string>> records)
+    protected override bool WorksRowByRow => true;
+
+    protected override RowWork PlanRows(IReadOnlyList<string> headers, IEnumerable<Dictionary<string, string>> rows)
     {
-        if (records.Count == 0)
+        var columns = Options.SubsetColumnsOnly ? ColumnsNamed(Options.TargetColumns) : headers;
+        _logger.LogInformation("Checking duplicates using columns: {Columns}", string.Join(", ", columns));
+
+        string KeyOf(Dictionary<string, string> row) => RowKey.Of(columns.Select(column => row.GetValueOrDefault(column, string.Empty)));
+
+        var removed = 0;
+        var keeps = Options.KeepFirst ? FirstOfEach() : LastOfEach(rows.Select(KeyOf));
+        return new RowWork(headers, row =>
         {
-            return Task.FromResult(records);
-        }
-
-        // 중복 체크할 컬럼들 결정
-        var columnsToCheck = GetColumnsToCheck(records[0].Keys.ToList());
-        _logger.LogInformation("Checking duplicates using columns: {Columns}",
-            string.Join(", ", columnsToCheck));
-
-        var processedRecords = new List<Dictionary<string, string>>();
-        var seen = new HashSet<string>();
-
-        var recordsToProcess = Options.KeepFirst ? records : records.AsEnumerable().Reverse();
-
-        foreach (var record in recordsToProcess)
-        {
-            // 체크할 컬럼들의 값을 조합하여 해시키 생성
-            var key = RowKey.Of(columnsToCheck.Select(col => record[col]));
-
-            if (!seen.Contains(key))
-            {
-                seen.Add(key);
-                processedRecords.Add(record);
-            }
-            else
-            {
-                _logger.LogDebug("Dropping duplicate record with key: {Key}", key);
-            }
-        }
-
-        // 원래 순서 유지
-        if (!Options.KeepFirst)
-        {
-            processedRecords.Reverse();
-        }
-
-        _logger.LogInformation("Removed {Count} duplicate records",
-            records.Count - processedRecords.Count);
-
-        return Task.FromResult(processedRecords);
+            if (keeps(KeyOf(row)))
+                return row;
+            removed++;
+            return null;
+        }, () => _logger.LogInformation("Removed {Count} duplicate records", removed));
     }
 
-    private IEnumerable<string> GetColumnsToCheck(List<string> allColumns)
-    {
-        if (!Options.SubsetColumnsOnly)
-        {
-            return allColumns;
-        }
+    private static Func<string, bool> FirstOfEach() => new HashSet<string>(StringComparer.Ordinal).Add;
 
-        return ColumnsNamed(Options.TargetColumns);
+    private static Func<string, bool> LastOfEach(IEnumerable<string> keys)
+    {
+        var last = new Dictionary<string, long>(StringComparer.Ordinal);
+        long position = 0;
+        foreach (var key in keys)
+            last[key] = position++;
+
+        position = 0;
+        return key => last[key] == position++;
     }
 
     protected override IEnumerable<string> GetRequiredColumns()

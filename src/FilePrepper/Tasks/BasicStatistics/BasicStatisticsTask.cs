@@ -1,4 +1,5 @@
 using FilePrepper.Utils;
+
 namespace FilePrepper.Tasks.BasicStatistics;
 
 public class BasicStatisticsTask : BaseTask<BasicStatisticsOption>
@@ -9,187 +10,124 @@ public class BasicStatisticsTask : BaseTask<BasicStatisticsOption>
 
     protected override bool TakesColumnPatterns => true;
 
-    protected override async Task<List<Dictionary<string, string>>> ProcessRecordsAsync(
-        List<Dictionary<string, string>> records)
+    protected override bool WorksRowByRow => true;
+
+    protected override RowWork PlanRows(IReadOnlyList<string> headers, IEnumerable<Dictionary<string, string>> rows)
     {
-        // 수치 데이터 수집
-        var columnData = await CollectNumericDataAsync(records);
-
-        // 통계량 계산
-        _logger.LogInformation("Calculating statistics");
-        var columnStats = await CalculateColumnStatisticsAsync(columnData);
-
-        // 통계량 추가
-        await AddStatisticsToRecordsAsync(records, columnStats);
-
-        return records;
-    }
-
-    private async Task<Dictionary<string, List<double>>> CollectNumericDataAsync(
-    List<Dictionary<string, string>> records)
-    {
-        return await Task.Run(() =>
+        var columns = ColumnsNamed(Options.TargetColumns).Select(column => new ColumnNumbers(column)).ToList();
+        var replacement = Replacement;
+        var read = 0L;
+        foreach (var row in rows)
         {
-            var columnData = new Dictionary<string, List<double>>();
-
-            foreach (var column in ColumnsNamed(Options.TargetColumns))
-            {
-                columnData[column] = new List<double>();
-
-                foreach (var record in records)
-                {
-                    try
-                    {
-                        if (CsvUtils.TryParseNumeric(record[column], out var value))
-                        {
-                            columnData[column].Add(value);
-                        }
-                        else if (Options.IgnoreErrors &&
-                                Options.DefaultValue != null)
-                        {
-                            if (NumberText.TryParse(Options.DefaultValue, out var defaultValue))
-                            {
-                                columnData[column].Add(defaultValue);
-                            }
-                        }
-                        else
-                        {
-                            _logger.LogWarning(
-                                "Skipping invalid numeric value '{Value}' in column {Column}",
-                                record[column],
-                                column);
-                        }
-                    }
-                    catch (Exception ex) when (Options.IgnoreErrors)
-                    {
-                        _logger.LogWarning(ex, "Error processing value for column {Column}", column);
-                    }
-                }
-            }
-
-            return columnData;
-        });
-    }
-
-    private async Task<Dictionary<string, Dictionary<StatisticType, double>>> CalculateColumnStatisticsAsync(
-        Dictionary<string, List<double>> columnData)
-    {
-        return await Task.Run(() =>
-        {
-            var columnStats = new Dictionary<string, Dictionary<StatisticType, double>>();
-
-            foreach (var (column, values) in columnData)
-            {
-                if (values.Count == 0)
-                {
-                    _logger.LogWarning("No valid numeric data found in column {Column}", column);
-                    continue;
-                }
-
-                var mean = MathUtils.CalculateMean(values);
-                var median = MathUtils.CalculateMedian(values);
-                var standardDeviation = MathUtils.CalculateStandardDeviation(values);
-                var mad = MathUtils.CalculateMAD(values);
-                var sortedValues = values.OrderBy(x => x).ToList();
-
-                columnStats[column] = new Dictionary<StatisticType, double>
-                {
-                    [StatisticType.Mean] = mean,
-                    [StatisticType.StandardDeviation] = standardDeviation,
-                    [StatisticType.Min] = sortedValues.First(),
-                    [StatisticType.Max] = sortedValues.Last(),
-                    [StatisticType.Median] = median,
-                    [StatisticType.Q1] = MathUtils.CalculateMedian(sortedValues.Take(sortedValues.Count / 2).ToList()),
-                    [StatisticType.Q3] = MathUtils.CalculateMedian(sortedValues.Skip((sortedValues.Count + 1) / 2).ToList()),
-                    [StatisticType.MAD] = mad
-                };
-            }
-
-            return columnStats;
-        });
-    }
-
-    private async Task AddStatisticsToRecordsAsync(
-        List<Dictionary<string, string>> records,
-        Dictionary<string, Dictionary<StatisticType, double>> columnStats)
-    {
-        var columnData = new Dictionary<string, List<double>>();
-        foreach (var column in ColumnsNamed(Options.TargetColumns))
-        {
-            columnData[column] = records
-                .Where(r => CsvUtils.TryParseNumeric(r[column], out _))
-                .Select(r => double.Parse(r[column], CultureInfo.InvariantCulture))
-                .ToList();
+            read++;
+            foreach (var column in columns)
+                column.Add(row.GetValueOrDefault(column.Name), replacement);
         }
 
-        await Task.Run(() =>
+        foreach (var column in columns.Where(column => column.Skipped > 0))
         {
-            foreach (var record in records)
-            {
-                foreach (var column in columnStats.Keys)
-                {
-                    var stats = columnStats[column];
-                    if (!CsvUtils.TryParseNumeric(record[column], out var value))
-                    {
-                        foreach (var statType in Options.Statistics)
-                        {
-                            record[$"{column}{Options.Suffix}_{statType}"] = string.Empty;
-                        }
-                        continue;
-                    }
+            _logger.LogWarning("{Count} of {Total} cell(s) of column '{Column}' are not numbers and are left out (first: '{Value}')",
+                column.Skipped, read, column.Name, column.FirstSkipped);
+        }
 
-                    foreach (var statType in Options.Statistics)
-                    {
-                        var columnName = $"{column}{Options.Suffix}_{statType}";
-                        try
-                        {
-                            record[columnName] = CalculateStatistic(
-                                value,
-                                statType,
-                                stats,
-                                columnData[column]);
-                        }
-                        catch (Exception ex)
-                        {
-                            _logger.LogError(
-                                ex,
-                                "Error calculating {StatType} for value {Value}",
-                                statType,
-                                value);
-                            record[columnName] = string.Empty;
-                        }
-                    }
-                }
+        foreach (var column in columns.Where(column => read > 0 && !column.HasNumbers))
+            _logger.LogWarning("No valid numeric data found in column {Column}", column.Name);
+
+        // A column without a number gets no statistics; a file without rows cannot say which those are, so all are named.
+        var described = columns.Where(column => read == 0 || column.HasNumbers)
+            .Select(column => (column.Name, Made: Options.Statistics.Distinct()
+                .Select(statistic => (Name: $"{column.Name}{Options.Suffix}_{statistic}", Of: column.HasNumbers ? column.Describe(statistic) : _ => 0))
+                .ToList()))
+            .ToList();
+        return new RowWork([.. headers.Union(described.SelectMany(column => column.Made.Select(made => made.Name)), StringComparer.Ordinal)], row =>
+        {
+            foreach (var (column, made) in described)
+            {
+                var isNumber = CsvUtils.TryParseNumeric(row.GetValueOrDefault(column), out var number);
+                foreach (var (name, of) in made)
+                    row[name] = isNumber ? NumberText.Format(of(number)) : string.Empty;
             }
+
+            return row;
         });
     }
 
-    private string CalculateStatistic(
-        double value,
-        StatisticType statType,
-        Dictionary<StatisticType, double> stats,
-        List<double> columnValues)
+    /// <summary>What a cell that is not a number counts as, when the options give it one.</summary>
+    private double? Replacement => Options.IgnoreErrors && NumberText.TryParse(Options.DefaultValue, out var value) ? value : null;
+
+    /// <summary>The numbers of one column, in the order of the rows.</summary>
+    private sealed class ColumnNumbers(string name)
     {
-        double result = statType switch
+        private readonly List<double> _numbers = [];
+
+        /// <summary>How many of <see cref="_numbers"/> stand for a cell that is not one, and what each of them is.</summary>
+        private (long Count, double Value) _replaced;
+
+        public string Name => name;
+
+        public long Skipped { get; private set; }
+
+        public string FirstSkipped { get; private set; } = string.Empty;
+
+        public bool HasNumbers => _numbers.Count > 0;
+
+        public void Add(string? cell, double? replacement)
         {
-            StatisticType.ZScore => MathUtils.CalculateZScore(
-                value,
-                stats[StatisticType.Mean],
-                stats[StatisticType.StandardDeviation]),
+            if (CsvUtils.TryParseNumeric(cell, out var number))
+            {
+                _numbers.Add(number);
+            }
+            else if (replacement is { } value)
+            {
+                _numbers.Add(value);
+                _replaced = (_replaced.Count + 1, value);
+            }
+            else if (Skipped++ == 0)
+            {
+                FirstSkipped = cell ?? string.Empty;
+            }
+        }
 
-            StatisticType.RobustZScore => MathUtils.CalculateRobustZScore(
-                MathUtils.GetWinsorizedValue(
-                    value,
-                    stats[StatisticType.Median],
-                    stats[StatisticType.MAD]),
-                stats[StatisticType.Median],
-                stats[StatisticType.MAD]),
+        /// <summary>The value of a statistic for a number of the column; most are the same for every one.</summary>
+        public Func<double, double> Describe(StatisticType statistic)
+        {
+            switch (statistic)
+            {
+                case StatisticType.ZScore:
+                    var (mean, deviation) = (MathUtils.CalculateMean(_numbers), MathUtils.CalculateStandardDeviation(_numbers));
+                    return number => MathUtils.CalculateZScore(number, mean, deviation);
+                case StatisticType.RobustZScore:
+                    var (median, mad) = (MathUtils.CalculateMedian(_numbers), MathUtils.CalculateMAD(_numbers));
+                    return number => MathUtils.CalculateRobustZScore(MathUtils.GetWinsorizedValue(number, median, mad), median, mad);
+                case StatisticType.PercentRank:
+                    var sorted = NumbersRead();
+                    return number => MathUtils.PercentRankIn(sorted, number);
+                default:
+                    var value = OfTheColumn(statistic);
+                    return _ => value;
+            }
+        }
 
-            StatisticType.PercentRank => MathUtils.CalculatePercentRank(value, columnValues).Item1,
-
-            _ => stats.TryGetValue(statType, out var val) ? val : 0
+        private double OfTheColumn(StatisticType statistic) => statistic switch
+        {
+            StatisticType.Mean => MathUtils.CalculateMean(_numbers),
+            StatisticType.StandardDeviation => MathUtils.CalculateStandardDeviation(_numbers),
+            StatisticType.Min => _numbers.Min(),
+            StatisticType.Max => _numbers.Max(),
+            StatisticType.Median => MathUtils.CalculateMedian(_numbers),
+            StatisticType.Q1 => MathUtils.CalculateMedian(_numbers.Order().Take(_numbers.Count / 2)),
+            StatisticType.Q3 => MathUtils.CalculateMedian(_numbers.Order().Skip((_numbers.Count + 1) / 2)),
+            StatisticType.MAD => MathUtils.CalculateMAD(_numbers),
+            _ => throw new ArgumentException($"Unknown statistic: {statistic}", nameof(statistic)),
         };
 
-        return NumberText.Format(result);
+        /// <summary>The numbers the cells hold, least first, without those that stand for a cell that is not one.</summary>
+        private double[] NumbersRead()
+        {
+            var sorted = _numbers.Order().ToList();
+            if (_replaced.Count > 0)
+                sorted.RemoveRange(sorted.IndexOf(_replaced.Value), (int)_replaced.Count);
+            return [.. sorted];
+        }
     }
 }

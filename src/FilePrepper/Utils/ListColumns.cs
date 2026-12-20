@@ -22,48 +22,32 @@ public static class ListColumns
         IReadOnlyCollection<string> headers,
         IReadOnlyList<string> columns)
     {
-        if (columns.Count == 0)
-            throw new ArgumentException("At least one column to explode must be given.", nameof(columns));
-        foreach (var column in columns)
+        Check(headers, columns, "At least one column to explode must be given.");
+        return [.. rows.SelectMany((row, index) => Explode(row, columns, index))];
+    }
+
+    /// <summary>The rows one row gives; <paramref name="index"/> is its position, for the message of one that cannot.</summary>
+    internal static IEnumerable<Dictionary<string, string>> Explode(Dictionary<string, string> row, IReadOnlyList<string> columns, int index)
+    {
+        var lists = columns.Select(c => Elements(row.GetValueOrDefault(c, string.Empty), c, index)).ToList();
+
+        var length = lists[0].Count;
+        if (lists.Any(l => l.Count != length))
         {
-            if (!headers.Contains(column))
-                throw new ArgumentException($"Column '{column}' not found in data.", nameof(columns));
+            var lengths = string.Join(", ", columns.Select((c, i) => $"{c}={lists[i].Count}"));
+            throw new ArgumentException(
+                $"Row {index + 1}: the lists to explode must have the same length, but they have {lengths}.",
+                nameof(columns));
         }
 
-        var result = new List<Dictionary<string, string>>(rows.Count);
-        for (var r = 0; r < rows.Count; r++)
+        // An empty list still gives its row, with the listed columns empty.
+        for (var e = 0; e < Math.Max(length, 1); e++)
         {
-            var row = rows[r];
-            var lists = columns.Select(c => Elements(row.GetValueOrDefault(c, string.Empty), c, r)).ToList();
-
-            var length = lists[0].Count;
-            if (lists.Any(l => l.Count != length))
-            {
-                var lengths = string.Join(", ", columns.Select((c, i) => $"{c}={lists[i].Count}"));
-                throw new ArgumentException(
-                    $"Row {r + 1}: the lists to explode must have the same length, but they have {lengths}.",
-                    nameof(columns));
-            }
-
-            if (length == 0)
-            {
-                var copy = new Dictionary<string, string>(row);
-                foreach (var column in columns)
-                    copy[column] = string.Empty;
-                result.Add(copy);
-                continue;
-            }
-
-            for (var e = 0; e < length; e++)
-            {
-                var copy = new Dictionary<string, string>(row);
-                for (var c = 0; c < columns.Count; c++)
-                    copy[columns[c]] = lists[c][e];
-                result.Add(copy);
-            }
+            var copy = new Dictionary<string, string>(row);
+            for (var c = 0; c < columns.Count; c++)
+                copy[columns[c]] = e < length ? lists[c][e] : string.Empty;
+            yield return copy;
         }
-
-        return result;
     }
 
     /// <summary>
@@ -81,68 +65,82 @@ public static class ListColumns
         IReadOnlyList<string> headers,
         IReadOnlyList<string> columns)
     {
+        var split = new Split(rows, headers, columns);
+        return ([.. rows.Select(split.Row)], [.. split.Headers]);
+    }
+
+    private static void Check(IReadOnlyCollection<string> headers, IReadOnlyList<string> columns, string none)
+    {
         if (columns.Count == 0)
-            throw new ArgumentException("At least one list column must be given.", nameof(columns));
+            throw new ArgumentException(none, nameof(columns));
         foreach (var column in columns)
         {
             if (!headers.Contains(column))
                 throw new ArgumentException($"Column '{column}' not found in data.", nameof(columns));
         }
+    }
 
-        var lists = columns.ToDictionary(
-            c => c,
-            c => rows.Select((row, r) => Elements(row.GetValueOrDefault(c, string.Empty), c, r)).ToList());
+    /// <summary>List columns made ready to be split: the rows are gone through once for the length of the lists, and not kept.</summary>
+    internal sealed class Split
+    {
+        private readonly IReadOnlyList<string> _headers;
+        private readonly Dictionary<string, string[]> _made;
 
-        var widths = new Dictionary<string, int>();
-        foreach (var column in columns)
+        public Split(IEnumerable<Dictionary<string, string>> rows, IReadOnlyList<string> headers, IReadOnlyList<string> columns)
         {
-            int? width = null;
-            for (var r = 0; r < rows.Count; r++)
+            Check(headers, columns, "At least one list column must be given.");
+            _headers = headers;
+            var widths = new Dictionary<string, int>();
+            var index = 0;
+            foreach (var row in rows)
             {
-                if (string.IsNullOrWhiteSpace(rows[r].GetValueOrDefault(column)))
-                    continue;
-                var count = lists[column][r].Count;
-                if (width is null)
-                    width = count;
-                else if (count != width)
-                    throw new ArgumentException(
-                        $"Row {r + 1}, column '{column}': a list of {count} where earlier rows have {width}; " +
-                        "only lists of one length split into columns.", nameof(columns));
-            }
-            widths[column] = width ?? 0;
-        }
-
-        var newHeaders = new List<string>();
-        foreach (var header in headers)
-        {
-            if (widths.TryGetValue(header, out var width))
-                newHeaders.AddRange(Enumerable.Range(0, width).Select(i => $"{header}.{i}"));
-            else
-                newHeaders.Add(header);
-        }
-        var clash = newHeaders.GroupBy(h => h, StringComparer.Ordinal).FirstOrDefault(g => g.Count() > 1);
-        if (clash is not null)
-            throw new ArgumentException($"Splitting would make a second column named '{clash.Key}'.", nameof(columns));
-
-        var result = new List<Dictionary<string, string>>(rows.Count);
-        for (var r = 0; r < rows.Count; r++)
-        {
-            var row = new Dictionary<string, string>(newHeaders.Count);
-            foreach (var header in headers)
-            {
-                if (!widths.TryGetValue(header, out var width))
+                foreach (var column in columns)
                 {
-                    row[header] = rows[r].GetValueOrDefault(header, string.Empty);
+                    var cell = row.GetValueOrDefault(column, string.Empty);
+                    if (string.IsNullOrWhiteSpace(cell))
+                        continue;
+                    var count = Elements(cell, column, index).Count;
+                    if (widths.TryAdd(column, count) || widths[column] == count)
+                        continue;
+                    throw new ArgumentException(
+                        $"Row {index + 1}, column '{column}': a list of {count} where earlier rows have {widths[column]}; " +
+                        "only lists of one length split into columns.", nameof(columns));
+                }
+
+                index++;
+            }
+
+            _made = columns.ToDictionary(column => column,
+                column => Enumerable.Range(0, widths.GetValueOrDefault(column)).Select(i => $"{column}.{i}").ToArray());
+            Headers = [.. headers.SelectMany(header => _made.TryGetValue(header, out var made) ? made : [header])];
+            var clash = Headers.GroupBy(h => h, StringComparer.Ordinal).FirstOrDefault(g => g.Count() > 1);
+            if (clash is not null)
+                throw new ArgumentException($"Splitting would make a second column named '{clash.Key}'.", nameof(columns));
+        }
+
+        /// <summary>The columns once split.</summary>
+        public IReadOnlyList<string> Headers { get; }
+
+        public Dictionary<string, string> Row(Dictionary<string, string> row)
+        {
+            var split = new Dictionary<string, string>(Headers.Count);
+            foreach (var header in _headers)
+            {
+                var cell = row.GetValueOrDefault(header, string.Empty);
+                if (!_made.TryGetValue(header, out var made))
+                {
+                    split[header] = cell;
                     continue;
                 }
-                var elements = lists[header][r];
-                for (var i = 0; i < width; i++)
-                    row[$"{header}.{i}"] = i < elements.Count ? elements[i] : string.Empty;
-            }
-            result.Add(row);
-        }
 
-        return (result, newHeaders);
+                // Its length was checked with the others'; only an empty cell has fewer elements than columns.
+                var elements = Elements(cell, header, 0);
+                for (var i = 0; i < made.Length; i++)
+                    split[made[i]] = i < elements.Count ? elements[i] : string.Empty;
+            }
+
+            return split;
+        }
     }
 
     private static List<string> Elements(string cell, string column, int rowIndex)

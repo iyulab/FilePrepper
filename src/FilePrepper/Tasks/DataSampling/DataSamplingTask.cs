@@ -6,26 +6,40 @@ public class DataSamplingTask : BaseTask<DataSamplingOption>
     {
     }
 
-    protected override async Task<List<Dictionary<string, string>>> ProcessRecordsAsync(
-        List<Dictionary<string, string>> records)
+    /// <summary>Which rows are taken is settled from their number (and their group); only the rows taken are then held.</summary>
+    protected override async Task<bool> TryWriteRowsAsReadAsync(TaskContext context)
     {
-        int sampleSize = CalculateSampleSize(records.Count);
-
-        _logger.LogInformation(
-            "Sampling {SampleSize} records from {TotalSize} records",
-            sampleSize,
-            records.Count);
+        _logger.LogInformation("Reading input file: {InputPath}", context.InputPath);
+        var (headers, rows) = await OpenTableAsync(context.InputPath!);
+        if (Options.Method == SamplingMethod.Systematic)
+        {
+            var interval = Options.SystematicInterval!.Value;
+            await WriteRowsAsync(context.OutputPath!, headers, rows.Where((_, index) => index % interval == 0));
+            return true;
+        }
 
         var random = Options.Seed.HasValue ? new Random(Options.Seed.Value) : new Random();
-
-        return Options.Method switch
+        var taken = Options.Method switch
         {
-            SamplingMethod.Random => await GetRandomSampleAsync(records, sampleSize, random),
-            SamplingMethod.Systematic => await GetSystematicSampleAsync(records),
-            SamplingMethod.Stratified => await GetStratifiedSampleAsync(records, sampleSize, random),
+            SamplingMethod.Random => TakeFromAll(rows.Count(), random),
+            SamplingMethod.Stratified => TakeFromEachGroup(GroupsOf(headers, rows), random),
             _ => throw new ArgumentException($"Unsupported sampling method: {Options.Method}")
         };
+
+        await WriteRowsAsync(context.OutputPath!, headers, RowsAt(taken, rows));
+        return true;
     }
+
+    private int[] TakeFromAll(int total, Random random) => Draw(Enumerable.Range(0, total), CalculateSampleSize(total), random);
+
+    private int[] TakeFromEachGroup(List<List<int>> groups, Random random)
+    {
+        var total = groups.Sum(group => group.Count);
+        var ratio = Options.IsSizeRatio ? Options.SampleSize : (double)CalculateSampleSize(total) / total;
+        return [.. groups.SelectMany(group => Draw(group, Math.Max(1, (int)(group.Count * ratio)), random))];
+    }
+
+    private static int[] Draw(IEnumerable<int> from, int count, Random random) => [.. from.OrderBy(_ => random.NextDouble()).Take(count)];
 
     private int CalculateSampleSize(int totalCount)
     {
@@ -34,61 +48,36 @@ public class DataSamplingTask : BaseTask<DataSamplingOption>
             : Math.Min(totalCount, (int)Options.SampleSize);
     }
 
-    private async Task<List<Dictionary<string, string>>> GetRandomSampleAsync(
-        List<Dictionary<string, string>> records,
-        int sampleSize,
-        Random random)
+    /// <summary>The positions of the rows of each value of the stratify column, in the order the values first appear.</summary>
+    private List<List<int>> GroupsOf(IReadOnlyList<string> headers, IEnumerable<string[]> rows)
     {
-        return await Task.Run(() =>
-            records.OrderBy(_ => random.NextDouble())
-                   .Take(sampleSize)
-                   .ToList());
-    }
-
-    private async Task<List<Dictionary<string, string>>> GetSystematicSampleAsync(
-        List<Dictionary<string, string>> records)
-    {
-        if (!Options.SystematicInterval.HasValue)
+        var column = headers.ToList().IndexOf(Options.StratifyColumn!);
+        var groups = new List<List<int>>();
+        var groupOf = new Dictionary<string, List<int>>(StringComparer.Ordinal);
+        var position = 0;
+        foreach (var row in rows)
         {
-            throw new InvalidOperationException("Systematic interval must be specified");
+            if (!groupOf.TryGetValue(row[column], out var group))
+                groups.Add(groupOf[row[column]] = group = []);
+            group.Add(position++);
         }
 
-        return await Task.Run(() =>
-            records.Where((_, index) => index % Options.SystematicInterval.Value == 0)
-                   .ToList());
+        return groups;
     }
 
-    private async Task<List<Dictionary<string, string>>> GetStratifiedSampleAsync(
-        List<Dictionary<string, string>> records,
-        int totalSampleSize,
-        Random random)
+    /// <summary>The rows at <paramref name="positions"/>, in the order of the positions.</summary>
+    private static string[][] RowsAt(int[] positions, IEnumerable<string[]> rows)
     {
-        if (string.IsNullOrWhiteSpace(Options.StratifyColumn))
+        var placeOf = positions.Select((position, place) => (position, place)).ToDictionary(taken => taken.position, taken => taken.place);
+        var found = new string[positions.Length][];
+        var position = 0;
+        foreach (var row in rows)
         {
-            throw new InvalidOperationException("Stratify column must be specified");
+            if (placeOf.TryGetValue(position++, out var place))
+                found[place] = row;
         }
 
-        return await Task.Run(() =>
-        {
-            var stratifiedGroups = records
-                .GroupBy(r => r[Options.StratifyColumn!])
-                .ToDictionary(g => g.Key, g => g.ToList());
-
-            var result = new List<Dictionary<string, string>>();
-            var ratio = Options.IsSizeRatio ? Options.SampleSize : (double)totalSampleSize / records.Count;
-
-            foreach (var group in stratifiedGroups)
-            {
-                var groupSampleSize = Math.Max(1, (int)(group.Value.Count * ratio));
-                var groupSample = group.Value
-                    .OrderBy(_ => random.NextDouble())
-                    .Take(groupSampleSize)
-                    .ToList();
-                result.AddRange(groupSample);
-            }
-
-            return result;
-        });
+        return found;
     }
 
     protected override IEnumerable<string> GetRequiredColumns()

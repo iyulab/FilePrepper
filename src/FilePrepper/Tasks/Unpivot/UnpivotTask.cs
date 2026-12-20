@@ -10,81 +10,52 @@ public class UnpivotTask : BaseTask<UnpivotOption>
     {
     }
 
-    protected override Task<List<Dictionary<string, string>>> ProcessRecordsAsync(
-        List<Dictionary<string, string>> records)
+    protected override bool WorksRowByRow => true;
+
+    protected override RowWork PlanRows(IReadOnlyList<string> headers, IEnumerable<Dictionary<string, string>> rows)
     {
         _logger.LogInformation("Starting unpivot transformation");
         _logger.LogInformation("Base columns: {BaseColumns}", string.Join(", ", Options.BaseColumns));
         _logger.LogInformation("Column groups to unpivot: {GroupCount}", Options.ColumnGroups.Count);
 
-        var unpivotedRecords = new List<Dictionary<string, string>>();
-        int skippedRows = 0;
-        int totalRows = 0;
-
-        foreach (var record in records)
+        var (wide, made, skipped) = (0L, 0L, 0L);
+        IEnumerable<Dictionary<string, string>> Make(Dictionary<string, string> record)
         {
-            var unpivotedRowsForRecord = UnpivotRecord(record);
-            totalRows += unpivotedRowsForRecord.Count;
+            wide++;
+            for (var i = 0; i < Options.ColumnGroups.Count; i++)
+            {
+                var row = RowOf(record, i);
+                if (Options.SkipEmptyRows && IsEmptyRow(row))
+                {
+                    skipped++;
+                    continue;
+                }
 
-            if (Options.SkipEmptyRows)
-            {
-                var nonEmptyRows = unpivotedRowsForRecord.Where(r => !IsEmptyRow(r)).ToList();
-                skippedRows += unpivotedRowsForRecord.Count - nonEmptyRows.Count;
-                unpivotedRecords.AddRange(nonEmptyRows);
-            }
-            else
-            {
-                unpivotedRecords.AddRange(unpivotedRowsForRecord);
+                made++;
+                yield return row;
             }
         }
 
-        _logger.LogInformation("Unpivot complete: {InputRows} wide rows → {OutputRows} long rows",
-            records.Count, unpivotedRecords.Count);
-
-        if (Options.SkipEmptyRows && skippedRows > 0)
+        string[] columns = [.. Options.BaseColumns, Options.IndexColumnName, .. Options.ValueColumnNames];
+        return new RowWork([.. columns.Distinct(StringComparer.Ordinal)], Make, () =>
         {
-            _logger.LogInformation("Skipped {SkippedRows} empty rows", skippedRows);
-        }
-
-        return Task.FromResult(unpivotedRecords);
+            _logger.LogInformation("Unpivot complete: {InputRows} wide rows → {OutputRows} long rows", wide, made);
+            if (skipped > 0)
+                _logger.LogInformation("Skipped {SkippedRows} empty rows", skipped);
+        });
     }
 
-    private List<Dictionary<string, string>> UnpivotRecord(Dictionary<string, string> record)
+    /// <summary>The long row that one group of columns makes of a wide one.</summary>
+    private Dictionary<string, string> RowOf(Dictionary<string, string> record, int groupIndex)
     {
-        var unpivotedRows = new List<Dictionary<string, string>>();
-
-        for (int i = 0; i < Options.ColumnGroups.Count; i++)
-        {
-            var group = Options.ColumnGroups[i];
-            var unpivotedRow = new Dictionary<string, string>();
-
-            // Add base columns (common to all output rows)
-            foreach (var baseColumn in Options.BaseColumns)
-            {
-                unpivotedRow[baseColumn] = record.ContainsKey(baseColumn)
-                    ? record[baseColumn]
-                    : string.Empty;
-            }
-
-            // Add index column
-            var indexValue = group.IndexValue ?? (i + 1).ToString();
-            unpivotedRow[Options.IndexColumnName] = indexValue;
-
-            // Add value columns from the current group
-            for (int j = 0; j < group.Columns.Count; j++)
-            {
-                var sourceColumn = group.Columns[j];
-                var targetColumn = Options.ValueColumnNames[j];
-
-                unpivotedRow[targetColumn] = record.ContainsKey(sourceColumn)
-                    ? record[sourceColumn]
-                    : string.Empty;
-            }
-
-            unpivotedRows.Add(unpivotedRow);
-        }
-
-        return unpivotedRows;
+        var group = Options.ColumnGroups[groupIndex];
+        var row = new Dictionary<string, string>();
+        foreach (var column in Options.BaseColumns)
+            row[column] = record.GetValueOrDefault(column, string.Empty);
+        row[Options.IndexColumnName] = group.IndexValue ?? (groupIndex + 1).ToString();
+        for (var i = 0; i < group.Columns.Count; i++)
+            row[Options.ValueColumnNames[i]] = record.GetValueOrDefault(group.Columns[i], string.Empty);
+        return row;
     }
 
     private bool IsEmptyRow(Dictionary<string, string> row)

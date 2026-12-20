@@ -166,15 +166,15 @@ public abstract class BaseTask<TOption> : ITask
         if (work.Headers.Count == 0)
             throw NoColumnsLeft(rows.Count());
 
-        await WriteRowsAsync(context.OutputPath!, work.Headers, records.Select(work.Make).OfType<Dictionary<string, string>>()
+        await WriteRowsAsync(context.OutputPath!, work.Headers, records.SelectMany(work.Make)
             .Select(record => work.Headers.Select(header => record.GetValueOrDefault(header, string.Empty)).ToArray()));
         work.Done?.Invoke();
         return true;
     }
 
     /// <summary>
-    /// True for a task that makes at most one output row from each input row, looking at no other row while it does: it is written
-    /// as <see cref="PlanRows"/>, and a delimited file then passes through it a row at a time instead of being held.
+    /// True for a task that makes its output rows from each input row in turn, holding no more of the others than it needs: it is
+    /// written as <see cref="PlanRows"/>, and a delimited file then passes through it a row at a time instead of being held.
     /// </summary>
     protected virtual bool WorksRowByRow => false;
 
@@ -186,10 +186,19 @@ public abstract class BaseTask<TOption> : ITask
         throw new NotSupportedException($"The {Name} task does not work row by row.");
 
     /// <param name="Headers">The columns of the output.</param>
-    /// <param name="Make">The output row of an input row, which it may change and return; null leaves the row out.</param>
+    /// <param name="Make">The output rows of an input row, called once for each in the order of the rows.</param>
     /// <param name="Done">Called after the last row, to say what was done.</param>
     protected sealed record RowWork(
-        IReadOnlyList<string> Headers, Func<Dictionary<string, string>, Dictionary<string, string>?> Make, Action? Done = null);
+        IReadOnlyList<string> Headers, Func<Dictionary<string, string>, IEnumerable<Dictionary<string, string>>> Make, Action? Done = null)
+    {
+        /// <param name="headers">The columns of the output.</param>
+        /// <param name="make">The output row of an input row, which it may change and return; null leaves the row out.</param>
+        /// <param name="done">Called after the last row, to say what was done.</param>
+        public RowWork(IReadOnlyList<string> headers, Func<Dictionary<string, string>, Dictionary<string, string>?> make, Action? done = null)
+            : this(headers, record => make(record) is { } made ? [made] : Enumerable.Empty<Dictionary<string, string>>(), done)
+        {
+        }
+    }
 
     private static Dictionary<string, string> Record(IReadOnlyList<string> headers, string[] cells)
     {
@@ -413,8 +422,10 @@ public abstract class BaseTask<TOption> : ITask
         List<Dictionary<string, string>> records)
     {
         var work = PlanRows(_originalHeaders, records);
-        var made = records.Select(work.Make).OfType<Dictionary<string, string>>().ToList();
+        var made = records.SelectMany(work.Make).ToList();
         work.Done?.Invoke();
+        if (made.Count == 0)
+            _headersWithoutRows = work.Headers;
         return Task.FromResult(made);
     }
 
@@ -476,7 +487,7 @@ public abstract class BaseTask<TOption> : ITask
 
     private IReadOnlyList<string> ColumnsOf(string path)
     {
-        if (ReadsRowsOnce(path) || (WorksRowByRow && DataFileFormats.FromPath(path) == DataFileFormat.Csv))
+        if (DataFileFormats.FromPath(path) == DataFileFormat.Csv)
         {
             using var rows = OpenRows(path);
             return rows.Headers;

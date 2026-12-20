@@ -11,6 +11,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Breaking: the z-score of a column of one value is 0** on every path. `normalize -m ZScore` wrote the column's mean in place of it, and `DataPipeline.Normalize`
   with an output column refused the column.
+- `drop-duplicates`, `unpivot`, `explode`, `split-list`, `stats`, `window --type rolling` and `data-sampling` read a delimited file a row at a time instead of
+  holding it: 1,000,000 rows of 7 columns (46 MB) took 0.7 to 2.1 GB and take 50 to 270 MB. `drop-duplicates` keeps the cells it compares, `stats` the numbers
+  of its columns, `data-sampling` the rows it takes; the same seed takes the same rows. The output replaces an existing file only when it is complete.
+- `stats` says once per column how many cells are not numbers, where it wrote a line for each.
+- `MathUtils.PercentRankIn` takes numbers that are already sorted, in place of `CalculatePercentRank`, which sorted them for every value.
 
 ### Fixed
 
@@ -18,6 +23,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   instead of zero, so `scale` with `Standardization`, the `ZScore` of `stats` and the pipeline wrote 1 (or -1) where 0 belongs.
 - **`normalize` keeps the differences of very small numbers.** A column whose range or deviation is under 1e-12 was taken for a column of one value, and every row got the
   same number.
+- **`stats --stats PercentRank` sorts a column once**, not once for every row: 20,000 rows took 35 seconds and take less than one.
+- `unpivot` writes the long columns also when every row is left out as empty; the output was headed as the input.
 
 ## [0.18.0] - 2026-12-20
 

@@ -1,10 +1,14 @@
 using FilePrepper.Tasks.AddColumns;
+using FilePrepper.Tasks.BasicStatistics;
 using FilePrepper.Tasks.CSVCleaner;
 using FilePrepper.Tasks.ColumnInteraction;
 using FilePrepper.Tasks.Conditional;
+using FilePrepper.Tasks.DataSampling;
 using FilePrepper.Tasks.DataTypeConvert;
 using FilePrepper.Tasks.DateExtraction;
 using FilePrepper.Tasks.DateTimeOps;
+using FilePrepper.Tasks.DropDuplicates;
+using FilePrepper.Tasks.Explode;
 using FilePrepper.Tasks.Expression;
 using FilePrepper.Tasks.FillMissingValues;
 using FilePrepper.Tasks.FilterRows;
@@ -14,14 +18,17 @@ using FilePrepper.Tasks.RemoveColumns;
 using FilePrepper.Tasks.RenameColumns;
 using FilePrepper.Tasks.ReorderColumns;
 using FilePrepper.Tasks.ScaleData;
+using FilePrepper.Tasks.SplitList;
 using FilePrepper.Tasks.StringOps;
+using FilePrepper.Tasks.Unpivot;
 using FilePrepper.Tasks.ValueReplace;
+using FilePrepper.Tasks.WindowOps;
 using FilePrepper.Tasks;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace FilePrepper.Tests.Tasks;
 
-/// <summary>Tasks that make one row from one row held the whole table while they did.</summary>
+/// <summary>Tasks that make their rows from one row at a time held the whole table while they did.</summary>
 [Collection(nameof(MeasuresMemory))]
 public sealed class RowByRowTasksTests : IDisposable
 {
@@ -30,7 +37,8 @@ public sealed class RowByRowTasksTests : IDisposable
     public void Dispose() => Directory.Delete(_dir, true);
 
     public static TheoryData<string> Commands => ["filter", "expression", "conditional", "one-hot", "add", "remove", "rename", "reorder", "replace", "convert", "clean", "upper",
-        "fill", "fill-back", "interpolate", "scale", "normalize", "date", "datetime", "interact"];
+        "fill", "fill-back", "interpolate", "scale", "normalize", "date", "datetime", "interact",
+        "distinct", "distinct-last", "unpivot", "explode", "split", "stats", "rolling", "sample", "sample-groups", "sample-every"];
 
     private static Task<bool> Run(string command, string input, string output) => command switch
     {
@@ -140,6 +148,47 @@ public sealed class RowByRowTasksTests : IDisposable
             Operation = OperationType.Concat,
             OutputColumn = "ka",
         })),
+        "distinct" => Distinct(input, output, keepFirst: true),
+        "distinct-last" => Distinct(input, output, keepFirst: false),
+        "unpivot" => new UnpivotTask(NullLogger<UnpivotTask>.Instance).ExecuteAsync(new TaskContext(new UnpivotOption
+        {
+            InputPath = input,
+            OutputPath = output,
+            ColumnGroups = [new() { Columns = ["a"] }, new() { Columns = ["k"] }],
+            IndexColumnName = "from",
+            ValueColumnNames = ["cell"],
+        })),
+        "explode" => new ExplodeTask(NullLogger<ExplodeTask>.Instance).ExecuteAsync(new TaskContext(new ExplodeOption
+        {
+            InputPath = input,
+            OutputPath = output,
+            Columns = ["l"],
+        })),
+        "split" => new SplitListTask(NullLogger<SplitListTask>.Instance).ExecuteAsync(new TaskContext(new SplitListOption
+        {
+            InputPath = input,
+            OutputPath = output,
+            Columns = ["l"],
+        })),
+        "stats" => new BasicStatisticsTask(NullLogger<BasicStatisticsTask>.Instance).ExecuteAsync(new TaskContext(new BasicStatisticsOption
+        {
+            InputPath = input,
+            OutputPath = output,
+            TargetColumns = ["a"],
+            Statistics = [StatisticType.Mean, StatisticType.PercentRank],
+        })),
+        "rolling" => new WindowTask(NullLogger<WindowTask>.Instance).ExecuteAsync(new TaskContext(new WindowOption
+        {
+            InputPath = input,
+            OutputPath = output,
+            TargetColumns = ["a"],
+            Type = WindowType.Rolling,
+            WindowSize = 2,
+            Method = AggregationMethod.Sum,
+        })),
+        "sample" => Sample(input, output, new() { Method = SamplingMethod.Random, SampleSize = 1, Seed = 1 }),
+        "sample-groups" => Sample(input, output, new() { Method = SamplingMethod.Stratified, SampleSize = 0.01, StratifyColumn = "k", Seed = 1 }),
+        "sample-every" => Sample(input, output, new() { Method = SamplingMethod.Systematic, SampleSize = 1, SystematicInterval = 2 }),
         _ => new OneHotEncodingTask(NullLogger<OneHotEncodingTask>.Instance).ExecuteAsync(new TaskContext(new OneHotEncodingOption
         {
             InputPath = input,
@@ -147,6 +196,22 @@ public sealed class RowByRowTasksTests : IDisposable
             TargetColumns = ["k"],
         })),
     };
+
+    private static Task<bool> Distinct(string input, string output, bool keepFirst) =>
+        new DropDuplicatesTask(NullLogger<DropDuplicatesTask>.Instance).ExecuteAsync(new TaskContext(new DropDuplicatesOption
+        {
+            InputPath = input,
+            OutputPath = output,
+            SubsetColumnsOnly = true,
+            TargetColumns = ["k"],
+            KeepFirst = keepFirst,
+        }));
+
+    private static Task<bool> Sample(string input, string output, DataSamplingOption option)
+    {
+        (option.InputPath, option.OutputPath) = (input, output);
+        return new DataSamplingTask(NullLogger<DataSamplingTask>.Instance).ExecuteAsync(new TaskContext(option));
+    }
 
     private static Task<bool> Fill(string input, string output, params FillMethod[] methods) =>
         new FillMissingValuesTask(NullLogger<FillMissingValuesTask>.Instance).ExecuteAsync(new TaskContext(new FillMissingValuesOption
@@ -183,6 +248,12 @@ public sealed class RowByRowTasksTests : IDisposable
     [InlineData("date", "a,k,k_Year", "1,x,", "2,y,", "3,x,")]
     [InlineData("datetime", "a,k", "1899-12-31,x", "1900-01-01,y", "1900-01-02,x")]
     [InlineData("interact", "a,k,ka", "1,x,x1", "2,y,y2", "3,x,x3")]
+    [InlineData("distinct", "a,k", "1,x", "2,y")]
+    [InlineData("distinct-last", "a,k", "2,y", "3,x")]
+    [InlineData("unpivot", "from,cell", "1,1", "2,x", "1,2", "2,y", "1,3", "2,x")]
+    [InlineData("stats", "a,k,a_stat_Mean,a_stat_PercentRank", "1,x,2,0", "2,y,2,50", "3,x,2,100")]
+    [InlineData("rolling", "a,k,a_rolling", "1,x,1", "2,y,3", "3,x,5")]
+    [InlineData("sample-every", "a,k", "1,x", "3,x")]
     public async Task The_output_may_be_the_input_and_reads_the_same_from_json(string command, params string[] expected)
     {
         var csv = Path.Combine(_dir, "t.csv");
@@ -249,6 +320,39 @@ public sealed class RowByRowTasksTests : IDisposable
     }
 
     [Theory]
+    [InlineData("explode", "a,l,k", "1,5,x", "1,6,x", "2,7,y", "2,,y")]
+    [InlineData("split", "a,l.0,l.1,k", "1,5,6,x", "2,7,,y")]
+    public async Task Lists_are_taken_apart_the_same_from_csv_and_json(string command, params string[] expected)
+    {
+        var csv = Path.Combine(_dir, "t.csv");
+        var json = Path.Combine(_dir, "t.json");
+        var fromJson = Path.Combine(_dir, "j.csv");
+        File.WriteAllText(csv, "a,l,k\n1,\"[5,6]\",x\n2,\"[7,null]\",y\n");
+        File.WriteAllText(json, """[{"a":"1","l":"[5,6]","k":"x"},{"a":"2","l":"[7,null]","k":"y"}]""");
+
+        Assert.True(await Run(command, csv, csv));
+        Assert.True(await Run(command, json, fromJson));
+
+        Assert.Equal(expected, File.ReadAllLines(csv));
+        Assert.Equal(expected, File.ReadAllLines(fromJson));
+    }
+
+    [Theory]
+    [InlineData("t.csv", "a,k\n,\n,\n")]
+    [InlineData("t.json", """[{"a":"","k":""},{"a":"","k":""}]""")]
+    public async Task Unpivoting_rows_that_are_all_empty_still_gives_the_long_columns(string name, string table)
+    {
+        // The output was headed as the input: "a,k".
+        var input = Path.Combine(_dir, name);
+        var output = Path.Combine(_dir, "out.csv");
+        File.WriteAllText(input, table);
+
+        Assert.True(await Run("unpivot", input, output));
+
+        Assert.Equal(["from,cell"], File.ReadAllLines(output));
+    }
+
+    [Theory]
     [MemberData(nameof(Commands))]
     public async Task What_is_alive_at_once_does_not_follow_the_rows(string command)
     {
@@ -256,8 +360,8 @@ public sealed class RowByRowTasksTests : IDisposable
         var input = Path.Combine(_dir, "in.csv");
         var output = Path.Combine(_dir, "out.csv");
         var cells = string.Concat(Enumerable.Repeat(",0.123456", 60));
-        File.WriteAllLines(input, Enumerable.Range(0, 40_000).Select(i => $"{i},{(i % 2 == 0 ? "x" : "y")}{cells}")
-            .Prepend("a,k" + string.Concat(Enumerable.Range(0, 60).Select(i => $",c{i}"))));
+        File.WriteAllLines(input, Enumerable.Range(0, 40_000).Select(i => $"{i},{(i % 2 == 0 ? "x" : "y")},[1]{cells}")
+            .Prepend("a,k,l" + string.Concat(Enumerable.Range(0, 60).Select(i => $",c{i}"))));
 
         var before = GC.GetTotalMemory(forceFullCollection: true);
         long most = 0;
@@ -266,7 +370,16 @@ public sealed class RowByRowTasksTests : IDisposable
             most = Math.Max(most, GC.GetTotalMemory(forceFullCollection: true) - before);
 
         Assert.True(await running);
-        Assert.Equal(command == "filter" ? 39_999 : 40_001, File.ReadLines(output).Count());
+        Assert.Equal(1 + command switch
+        {
+            "filter" => 39_998,
+            "distinct" or "distinct-last" => 2,
+            "unpivot" => 79_999, // the row of a 0 is taken for an empty one
+            "sample" => 1,
+            "sample-groups" => 400,
+            "sample-every" => 20_000,
+            _ => 40_000,
+        }, File.ReadLines(output).Count());
         Assert.True(most < 20_000_000, $"{most:N0} bytes alive at once");
     }
 }
