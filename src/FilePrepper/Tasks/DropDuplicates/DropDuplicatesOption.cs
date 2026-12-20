@@ -9,11 +9,11 @@ public class DropDuplicatesOption : SingleInputOption
     public bool KeepFirst { get; set; } = true;
 
     /// <summary>
-    /// 특정 컬럼만을 기준으로 중복을 체크할지 여부
-    /// false인 경우 모든 컬럼을 체크
+    /// Refuses a run that names no <see cref="TargetColumns"/>, which would compare whole rows.
     /// </summary>
     public bool SubsetColumnsOnly { get; set; } = false;
 
+    /// <summary>The columns to compare rows by; every column when none is named.</summary>
     public string[] TargetColumns { get; set; } = Array.Empty<string>();
 
     protected override string[] ValidateInternal()

@@ -12,7 +12,7 @@ public class DropDuplicatesTask : BaseTask<DropDuplicatesOption>
 
     protected override RowWork PlanRows(IReadOnlyList<string> headers, IEnumerable<Dictionary<string, string>> rows)
     {
-        var columns = Options.SubsetColumnsOnly ? ColumnsNamed(Options.TargetColumns) : headers;
+        var columns = Options.TargetColumns.Length > 0 ? ColumnsNamed(Options.TargetColumns) : headers;
         _logger.LogInformation("Checking duplicates using columns: {Columns}", string.Join(", ", columns));
 
         string KeyOf(Dictionary<string, string> row) => RowKey.Of(columns.Select(column => row.GetValueOrDefault(column, string.Empty)));
@@ -41,8 +41,5 @@ public class DropDuplicatesTask : BaseTask<DropDuplicatesOption>
         return key => last[key] == position++;
     }
 
-    protected override IEnumerable<string> GetRequiredColumns()
-    {
-        return Options.SubsetColumnsOnly ? Options.TargetColumns : Array.Empty<string>();
-    }
+    protected override IEnumerable<string> GetRequiredColumns() => Options.TargetColumns;
 }

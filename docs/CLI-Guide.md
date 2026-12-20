@@ -224,8 +224,8 @@ fileprepper drop-duplicates --input <input> --output <output> [options]
 | Option | Description |
 |--------|-------------|
 | `--keep-first` | Keep first occurrence of duplicates |
-| `--subset-only` | Check duplicates only on specified columns |
-| `-c`, `--columns` `<columns>` | Columns to check for duplicates |
+| `--subset-only` | Require --columns, rather than compare whole rows without it |
+| `-c`, `--columns` `<columns>` | Columns to compare rows by (default: every column) |
 
 #### replace
 
