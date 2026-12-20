@@ -37,6 +37,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a third came out as 9. The rows still missing go to the largest remainders. Other rows than before are taken for the same seed.
 - **A sample of 0.29 of 100 rows is 29 rows**, not 28.
 - **`stats --stats PercentRank` sorts a column once**, not once for every row: 20,000 rows took 35 seconds and take less than one.
+- `stats` gives the number itself as `Q1` and `Q3` of a column with one number; it gave 0.
 - `unpivot` writes the long columns also when every row is left out as empty; the output was headed as the input.
 
 ## [0.18.0] - 2026-12-20

@@ -117,6 +117,7 @@ public class BasicStatisticsTask : BaseTask<BasicStatisticsOption>
             StatisticType.Min => _numbers.Min(),
             StatisticType.Max => _numbers.Max(),
             StatisticType.Median => MathUtils.CalculateMedian(_numbers),
+            StatisticType.Q1 or StatisticType.Q3 when _numbers.Count == 1 => _numbers[0], // no half to take the median of
             StatisticType.Q1 => MathUtils.CalculateMedian(_numbers.Order().Take(_numbers.Count / 2)),
             StatisticType.Q3 => MathUtils.CalculateMedian(_numbers.Order().Skip((_numbers.Count + 1) / 2)),
             StatisticType.MAD => MathUtils.CalculateMAD(_numbers),

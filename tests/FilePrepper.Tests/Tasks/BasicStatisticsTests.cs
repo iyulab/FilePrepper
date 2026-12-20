@@ -313,4 +313,20 @@ public class BasicStatisticsTests : TaskBaseTest<BasicStatisticsTask>
         Assert.Contains("Value_stat_StandardDeviation", lines[0]);
         Assert.Contains("Value_stat_ZScore", lines[0]);
     }
+
+    [Fact]
+    public void The_quartiles_of_one_number_are_the_number()
+    {
+        File.WriteAllText(_testInputPath, "x\n7\n");
+
+        Assert.True(new BasicStatisticsTask(_mockLogger.Object).Execute(new TaskContext(new BasicStatisticsOption
+        {
+            InputPath = _testInputPath,
+            OutputPath = _testOutputPath,
+            TargetColumns = ["x"],
+            Statistics = [StatisticType.Q1, StatisticType.Q3],
+        })));
+
+        Assert.Equal("7,7,7", File.ReadAllLines(_testOutputPath)[1]);
+    }
 }
