@@ -23,11 +23,47 @@ Every command takes these:
 | `--verbose` | `-v` | Enable verbose output | false |
 | `--encoding` | - | File encoding (auto, utf-8, cp949, euc-kr) | auto |
 | `--skip-rows` | - | Number of rows to skip before header | 0 |
+| `--json` | - | Write what was read, written and warned of as one JSON document, and nothing else | false |
 | `--quiet` | `-q` | Suppress non-error output | false |
 
 Input and output are `-i, --input` and `-o, --output` on every command (`merge` and `merge-asof` take several input files).
 
 An option that takes a list (`--columns a,b`) may also be given more than once (`--columns a --columns b`); every occurrence counts, in the order given.
+
+### The answer as JSON
+
+For a script or an agent that has to tell a run that did its work from one that only ended well, `--json` makes any command answer with one document on the standard output:
+
+```bash
+fileprepper extract-date -i orders.csv -o dated.csv -e "day:Year" --ignore-errors --json
+```
+
+```json
+{
+  "command": "extract-date",
+  "succeeded": true,
+  "exitCode": 0,
+  "inputs": [ { "path": "orders.csv", "rows": 3, "columns": [ "day", "x" ] } ],
+  "output": {
+    "path": "dated.csv",
+    "rows": 3,
+    "columns": [ { "name": "day", "empty": 0 }, { "name": "x", "empty": 1 }, { "name": "day_Year", "empty": 1 } ]
+  },
+  "columnsAdded": [ "day_Year" ],
+  "columnsRemoved": [],
+  "namesNotInTheInput": [],
+  "report": null,
+  "warnings": [ { "count": 1, "messages": [ "Failed to parse date value 'nonsense' for column day" ] } ],
+  "errors": []
+}
+```
+
+- `empty` counts the cells of a column that are empty or only white space: a new column that is mostly empty was made from cells the command could not read.
+- `rows` of an input is `null` when the command stopped before the end of the file. An input it did not come to is not in the list.
+- `warnings` has one entry for each kind of warning, with how many there were and the first ten different ones.
+- A run that fails answers in the same shape, with `succeeded` false, the reasons in `errors` and, unless a file was written, `output` null. So do arguments that cannot be read.
+- `report` is the answer of `--report-only` (`remove-columns`, `remove-constants`), and `namesNotInTheInput` the names `--ignore-missing` skipped.
+- The document is ASCII, with other characters as `\uXXXX`. With `--verbose` the log goes to the standard error.
 
 ### Columns by pattern
 
@@ -252,7 +288,6 @@ fileprepper remove-constants --input <input> --report-only [--json]
 |--------|-------------|
 | `-t`, `--threshold` `<threshold>` | Remove columns whose distinct values / rows is at or below this (0.0 = exact constants only, 0.01 = at most 1% distinct values) [default: 0] |
 | `--report-only` | Say which columns would be removed and why, and write no file |
-| `--json` | With --report-only: write the report as JSON |
 
 #### clean
 
@@ -301,7 +336,7 @@ fileprepper remove-columns --input <input> --where "missing>0.5" --report-only [
 
 `--where` takes `missing` (the share of the rows whose cell is empty or only white space, from 0 to 1; a text such as `NA` is a value) and `distinct` (how many different texts, an empty cell being one) with `>`, `>=`, `<`, `<=` or `=`. Several conditions (`"missing>0.5,distinct<=3"`) must all hold; `--columns` beside them adds its own columns. Quote a condition: `<` and `>` redirect in a shell.
 
-`--report-only` gives the columns with the reason for each (`named`, or the conditions). As JSON (ASCII, other characters as `\uXXXX`), here and for `remove-constants` (`constant`, `low-variety`):
+`--report-only` gives the columns with the reason for each (`named`, or the conditions). With `--json` it is the `report` of the document, here and for `remove-constants` (`constant`, `low-variety`):
 
 ```json
 {
@@ -309,8 +344,7 @@ fileprepper remove-columns --input <input> --where "missing>0.5" --report-only [
   "inputColumnCount": 5,
   "columns": [
     { "column": "gone", "reason": "missing>0.5", "distinct": 3, "missing": 0.75 }
-  ],
-  "notInTheInput": []
+  ]
 }
 ```
 

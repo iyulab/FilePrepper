@@ -48,7 +48,7 @@ public class MergeAsOfCommand : BaseCommand
         Add(_suffixOption);
 
         // Set the handler
-        this.SetAction(async (parseResult) =>
+        Runs(async (parseResult) =>
         {
             var inputFiles = parseResult.GetValue(_inputFilesOption)!;
             var outputPath = parseResult.GetValue(_outputOption)!;
@@ -157,7 +157,7 @@ public class MergeAsOfCommand : BaseCommand
                     }
 
                     ctx.Status($"Applying {direction} merge_asof...");
-                    var success = await task.ExecuteAsync(taskContext);
+                    var success = await RunTaskAsync(task, taskContext);
 
                     if (success)
                     {

@@ -45,7 +45,7 @@ public class AggregateCommand : BaseCommand
         Add(_templateOption);
         Add(_orderByOption);
 
-        this.SetAction(async (parseResult) =>
+        Runs(async (parseResult) =>
         {
             var inputPath = parseResult.GetValue(_inputOption)!;
             var outputPath = parseResult.GetValue(_outputOption)!;
@@ -158,7 +158,7 @@ public class AggregateCommand : BaseCommand
                         "Aggregating: {GroupByCount} group by column(s), {AggCount} aggregate(s)",
                         groupByColumns.Length, aggregateColumns.Count);
 
-                    var success = await task.ExecuteAsync(taskContext);
+                    var success = await RunTaskAsync(task, taskContext);
 
                     if (success)
                     {

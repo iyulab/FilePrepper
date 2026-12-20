@@ -57,12 +57,20 @@ public sealed class DelimitedRows : IDisposable
     /// <summary>Moves to the next row; false after the last one.</summary>
     public bool Read()
     {
-        if (!_standsOnAnUnreadRow)
-            return _csv.Read();
-
+        var found = _standsOnAnUnreadRow || _csv.Read();
         _standsOnAnUnreadRow = false;
-        return true;
+        if (found)
+            RowsRead++;
+        else
+            AtTheEnd = true;
+        return found;
     }
+
+    /// <summary>How many rows were moved to so far.</summary>
+    internal long RowsRead { get; private set; }
+
+    /// <summary>Whether the file was read to its end, so that <see cref="RowsRead"/> is all of its rows.</summary>
+    internal bool AtTheEnd { get; private set; }
 
     /// <summary>The position of a column by its name, which must be one of <see cref="Headers"/>.</summary>
     public int PositionOf(string column)

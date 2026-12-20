@@ -69,7 +69,7 @@ public class CreateLagFeaturesCommand : BaseCommand
         Add(_keepColumnsOption);
 
         // Set the handler (System.CommandLine max 8 parameters, use context for common options)
-        this.SetAction(async (parseResult) =>
+        Runs(async (parseResult) =>
         {
             var inputPath = parseResult.GetValue(_inputOption)!;
             var outputPath = parseResult.GetValue(_outputOption)!;
@@ -149,7 +149,7 @@ public class CreateLagFeaturesCommand : BaseCommand
                         lagColumns.Length, lagPeriods.Length);
 
                     ctx.Status("Creating lag features...");
-                    var success = await task.ExecuteAsync(taskContext);
+                    var success = await RunTaskAsync(task, taskContext);
 
                     if (success)
                     {

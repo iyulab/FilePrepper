@@ -32,7 +32,7 @@ public class BasicStatisticsCommand : BaseCommand
         Add(_suffixOption);
         Add(_defaultValueOption);
 
-        this.SetAction(async (parseResult) =>
+        Runs(async (parseResult) =>
         {
             var inputPath = parseResult.GetValue(_inputOption)!;
             var outputPath = parseResult.GetValue(_outputOption)!;
@@ -105,7 +105,7 @@ public class BasicStatisticsCommand : BaseCommand
                     var task = new BasicStatisticsTask(taskLogger);
                     var taskContext = new TaskContext(options);
 
-                    var success = await task.ExecuteAsync(taskContext);
+                    var success = await RunTaskAsync(task, taskContext);
                     if (success)
                     {
                         DisplaySuccess($"Statistics calculated: {outputPath}");

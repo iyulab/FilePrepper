@@ -32,7 +32,7 @@ public class NormalizeDataCommand : BaseCommand
         Add(_minOption);
         Add(_maxOption);
 
-        this.SetAction(async (parseResult) =>
+        Runs(async (parseResult) =>
         {
             var encoding = parseResult.GetValue(CommonOptions.Encoding) ?? "auto";
             var skipRows = parseResult.GetValue(CommonOptions.SkipRows);
@@ -89,7 +89,7 @@ public class NormalizeDataCommand : BaseCommand
                     var task = new NormalizeDataTask(taskLogger);
                     var taskContext = new TaskContext(options);
 
-                    var success = await task.ExecuteAsync(taskContext);
+                    var success = await RunTaskAsync(task, taskContext);
                     if (success)
                     {
                         DisplaySuccess($"Data normalized: {outputPath}");

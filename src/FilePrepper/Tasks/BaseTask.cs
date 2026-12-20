@@ -13,6 +13,10 @@ public abstract class BaseTask<TOption> : ITask
     private int _inputColumnCount;
     private TaskContext _context = null!;
 
+    /// <summary>What was read of each file: its columns once it is open, its rows once the end of it was reached.</summary>
+    private readonly Dictionary<string, InputRead> _read = new(StringComparer.Ordinal);
+    private OutputWritten? _written;
+
     protected TOption Options
     {
         get
@@ -29,6 +33,15 @@ public abstract class BaseTask<TOption> : ITask
 
     public string Name => GetType().Name.Replace("Task", string.Empty);
 
+    public TaskOutcome? Outcome => _context is null
+        ? null
+        : new TaskOutcome(
+            [.. _context.GetAllInputPaths().Where(_read.ContainsKey).Select(path => _read[path])], _written, NamedColumns?.NotInTheInput ?? []);
+
+    /// <summary>A file may be gone through more than once, and not to its end each time: what is known of its rows is kept.</summary>
+    private void NoteRead(string path, IReadOnlyList<string> headers, long? rows) =>
+        _read[path] = new InputRead(path, rows ?? _read.GetValueOrDefault(path)?.Rows, [.. headers]);
+
     protected BaseTask(ILogger logger)
     {
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
@@ -38,6 +51,8 @@ public abstract class BaseTask<TOption> : ITask
     {
         ArgumentNullException.ThrowIfNull(context);
         _context = context;
+        _read.Clear();
+        _written = null;
 
         try
         {
@@ -217,6 +232,7 @@ public abstract class BaseTask<TOption> : ITask
         if (DataFileFormats.FromPath(path) == DataFileFormat.Csv)
         {
             using var rows = OpenRows(path);
+            NoteRead(path, rows.Headers, null);
             return (rows.Headers, RowsOf(path));
         }
 
@@ -230,6 +246,7 @@ public abstract class BaseTask<TOption> : ITask
         using var rows = OpenRows(path);
         while (rows.Read())
             yield return rows.Row();
+        NoteRead(path, rows.Headers, rows.RowsRead);
     }
 
     /// <summary>
@@ -240,20 +257,36 @@ public abstract class BaseTask<TOption> : ITask
     {
         _logger.LogInformation("Writing output file: {OutputPath}", outputPath);
         var unfinished = $"{outputPath}.{Guid.NewGuid():N}.tmp";
+        var empty = new long[headers.Count];
+        var count = 0L;
         try
         {
             await using (var writer = new StreamWriter(unfinished))
             await using (var csv = CsvWriter.Create(writer, CsvUtils.WriterOptions()))
             {
-                foreach (var row in Options.HasHeader ? rows.Prepend([.. headers]) : rows)
+                if (Options.HasHeader)
+                    WriteRow(headers);
+                foreach (var row in rows)
                 {
-                    foreach (var cell in row)
+                    WriteRow(row);
+                    count++;
+                    for (var i = 0; i < empty.Length && i < row.Length; i++)
+                    {
+                        if (string.IsNullOrWhiteSpace(row[i]))
+                            empty[i]++;
+                    }
+                }
+
+                void WriteRow(IReadOnlyList<string> cells)
+                {
+                    foreach (var cell in cells)
                         csv.WriteField(cell);
                     csv.EndRecord();
                 }
             }
 
             File.Move(unfinished, outputPath, overwrite: true);
+            _written = new OutputWritten(outputPath, count, [.. headers.Select((header, i) => new ColumnWritten(header, empty[i]))]);
         }
         finally
         {
@@ -271,7 +304,10 @@ public abstract class BaseTask<TOption> : ITask
         _originalHeaders = [.. rows.Headers];
         _inputColumnCount = _originalHeaders.Count;
 
+        NoteRead(path, rows.Headers, null);
         var made = ProcessRowsOnce(rows);
+        if (rows.AtTheEnd)
+            NoteRead(path, rows.Headers, rows.RowsRead);
         return made.Count == 0 && Options.HasHeader ? await ProcessAnInputWithoutRowsAsync() : made;
     }
 
@@ -314,9 +350,18 @@ public abstract class BaseTask<TOption> : ITask
             DataFileFormat.SvmLight => SvmLightUtils.ReadSvmLightFileAsync(path),
             _ => ReadCsvFileAsync(path)
         };
-        var checkedRead = RefuseUnreadableColumnsAsync(path, read);
+        var checkedRead = NotedAsync(path, RefuseUnreadableColumnsAsync(path, read));
         _reads[path] = checkedRead;
         return checkedRead;
+    }
+
+    /// <summary>The counts are taken as the file is read: a task changes the rows and the columns it is given.</summary>
+    private async Task<(List<Dictionary<string, string>> records, List<string> headers)> NotedAsync(
+        string path, Task<(List<Dictionary<string, string>> records, List<string> headers)> read)
+    {
+        var result = await read;
+        NoteRead(path, result.headers, result.records.Count);
+        return result;
     }
 
     private static async Task<(List<Dictionary<string, string>> records, List<string> headers)> RefuseUnreadableColumnsAsync(
@@ -674,6 +719,10 @@ public abstract class BaseTask<TOption> : ITask
         IEnumerable<string> headers = records.Count > 0 ? ColumnsOfTheRows(records) : _headersWithoutRows ?? Enumerable.Empty<string>();
         RefuseAnEmptiedTable(records, headers);
         await WriteOutputAsync(context.OutputPath!, headers, records);
+
+        var columns = headers.Any() ? headers : _originalHeaders;
+        _written = new OutputWritten(context.OutputPath!, records.Count, [.. columns.Select(column =>
+            new ColumnWritten(column, records.LongCount(record => string.IsNullOrWhiteSpace(record.GetValueOrDefault(column)))))]);
 
         _logger.LogInformation("Task completed successfully");
     }

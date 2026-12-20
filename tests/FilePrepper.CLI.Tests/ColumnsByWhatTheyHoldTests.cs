@@ -108,7 +108,7 @@ public class ColumnsByWhatTheyHoldTests : CommandTestBase
         var (exit, said) = await RunSayingAsync("remove-constants", "-i", input, "--report-only", "--json");
 
         exit.Should().Be(0);
-        var report = JsonDocument.Parse(said).RootElement;
+        var report = JsonDocument.Parse(said).RootElement.GetProperty("report");
         report.GetProperty("rows").GetInt32().Should().Be(4);
         report.GetProperty("inputColumnCount").GetInt32().Should().Be(5);
         var found = report.GetProperty("columns").EnumerateArray().Single();
@@ -128,10 +128,10 @@ public class ColumnsByWhatTheyHoldTests : CommandTestBase
             "--where", "missing>=0.5,distinct>2", "--report-only", "--json");
 
         exit.Should().Be(0);
-        var report = JsonDocument.Parse(said).RootElement;
+        var report = JsonDocument.Parse(said).RootElement.GetProperty("report");
         report.GetProperty("columns").EnumerateArray().Select(c => c.GetProperty("column").GetString() + ":" + c.GetProperty("reason").GetString())
             .Should().Equal("id:named", "gone:missing>=0.5 and distinct>2", "half:missing>=0.5 and distinct>2");
-        report.GetProperty("notInTheInput").EnumerateArray().Select(n => n.GetString()).Should().Equal("nope");
+        JsonDocument.Parse(said).RootElement.GetProperty("namesNotInTheInput").EnumerateArray().Select(n => n.GetString()).Should().Equal("nope");
     }
 
     [Fact]
@@ -143,12 +143,11 @@ public class ColumnsByWhatTheyHoldTests : CommandTestBase
         var (_, said) = await RunSayingAsync("remove-constants", "-i", CreateTestCsv("name.csv", "열,b\nk,1\nk,2\n"), "--report-only", "--json");
 
         said.Should().MatchRegex(@"\A[\x00-\x7F]+\z");
-        JsonDocument.Parse(said).RootElement.GetProperty("columns")[0].GetProperty("column").GetString().Should().Be("열");
+        JsonDocument.Parse(said).RootElement.GetProperty("report").GetProperty("columns")[0].GetProperty("column").GetString().Should().Be("열");
     }
 
     [Theory]
     [InlineData("remove-constants")]
-    [InlineData("remove-constants", "-o", "x.csv", "--json")]
     [InlineData("remove-columns", "-c", "id")]
     [InlineData("remove-columns", "-o", "x.csv")]
     public async Task What_a_run_lacks_is_refused(string name, params string[] arguments) =>

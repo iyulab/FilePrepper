@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Every command takes `--json`** and then answers with one document, the same shape for all and for a run that failed: the rows and columns of each input, the
+  rows of the output and how many cells of each column are empty, the columns added and removed, the warnings with their number, and the errors. A command said
+  only that it had ended well, so a script could not tell a column made of unread cells from a good one without opening the file.
+- `ITask.Outcome` (`TaskOutcome`) has the same counts for a caller of the library.
 - **`window --group-by` keeps the windows of one series apart from the next.** A rolling window at the start of a series covered the end of the one before it, and
   resampling made one row of all the series in a window; both reported success. Rows keep their order; a resampled table has the group columns first.
   `DataPipeline.Rolling` and `Resample` take `groupByColumns`.
@@ -20,6 +24,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking: the JSON of `--report-only` is under `report`** of the document `--json` writes, and its `notInTheInput` is `namesNotInTheInput` beside it.
+- **Breaking: `ITask` has `Outcome`.** A task made from `BaseTask<T>` has it already.
 - **Breaking: `CreateLagFeaturesOption.GroupByColumn` is `GroupByColumns`**, a list. On the command line a group column whose name has a comma in it is now two.
 - **Breaking: the z-score of a column of one value is 0** on every path. `normalize -m ZScore` wrote the column's mean in place of it, and `DataPipeline.Normalize`
   with an output column refused the column.
@@ -56,6 +62,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `extract-date` names a cell that is not a date once; its message had the same sentence twice.
 - **A column of one value that a double does not hold exactly (`0.1` on every row) is seen as one value.** Its deviation came out as a rounding error
   instead of zero, so `scale` with `Standardization`, the `ZScore` of `stats` and the pipeline wrote 1 (or -1) where 0 belongs.
 - **`normalize` keeps the differences of very small numbers.** A column whose range or deviation is under 1e-12 was taken for a column of one value, and every row got the

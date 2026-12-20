@@ -339,8 +339,10 @@ bool success = await task.ExecuteAsync(context);
 ```csharp
 public interface ITask
 {
+    string Name { get; }
     Task<bool> ExecuteAsync(TaskContext context);
-    bool Execute(TaskContext context);
+    ITaskOption Options { get; }
+    TaskOutcome? Outcome { get; }   // rows and columns read and written, empty cells of each column written; null before a run
 }
 ```
 

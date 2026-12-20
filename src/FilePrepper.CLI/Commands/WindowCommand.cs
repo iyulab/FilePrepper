@@ -65,7 +65,7 @@ public class WindowCommand : BaseCommand
         Add(_groupByOption);
 
         // Set the handler
-        this.SetAction(async (parseResult) =>
+        Runs(async (parseResult) =>
         {
             var inputPath = parseResult.GetValue(_inputOption)!;
             var outputPath = parseResult.GetValue(_outputOption)!;
@@ -116,13 +116,13 @@ public class WindowCommand : BaseCommand
             {
                 if (string.IsNullOrEmpty(timeColumn))
                 {
-                    AnsiConsole.MarkupLine("[red]Error: --time-column is required for resample operation[/]");
+                    DisplayError("--time-column is required for resample operation");
                     return 1;
                 }
 
                 if (string.IsNullOrEmpty(window))
                 {
-                    AnsiConsole.MarkupLine("[red]Error: --window is required for resample operation[/]");
+                    DisplayError("--window is required for resample operation");
                     return 1;
                 }
             }
@@ -153,7 +153,7 @@ public class WindowCommand : BaseCommand
             {
                 foreach (var error in validationErrors)
                 {
-                    AnsiConsole.MarkupLine($"[red]Validation error: {error}[/]");
+                    DisplayError($"Validation error: {error}");
                 }
                 return 1;
             }
@@ -163,7 +163,7 @@ public class WindowCommand : BaseCommand
             var task = new WindowTask(taskLogger);
             var taskContext = new TaskContext(options);
 
-            bool success = await task.ExecuteAsync(taskContext);
+            bool success = await RunTaskAsync(task, taskContext);
 
             if (success)
             {
@@ -172,7 +172,7 @@ public class WindowCommand : BaseCommand
             }
             else
             {
-                AnsiConsole.MarkupLine("[red]✗ Window operation failed[/]");
+                DisplayError("Window operation failed");
                 return 1;
             }
         }

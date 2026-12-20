@@ -1,3 +1,4 @@
+using FilePrepper.Tasks;
 using FilePrepper.Utils;
 using System.CommandLine;
 using Microsoft.Extensions.Logging;
@@ -18,8 +19,9 @@ public abstract class BaseCommand : Command
         string description,
         ILoggerFactory loggerFactory) : base(name, description)
     {
-        LoggerFactory = loggerFactory ?? throw new ArgumentNullException(nameof(loggerFactory));
-        Logger = LoggerFactory.CreateLogger(GetType());
+        ArgumentNullException.ThrowIfNull(loggerFactory);
+        LoggerFactory = new ListeningLoggerFactory(loggerFactory, () => _json);
+        Logger = loggerFactory.CreateLogger(GetType());
 
         // Add common options
         Add(CommonOptions.HasHeader);
@@ -27,6 +29,52 @@ public abstract class BaseCommand : Command
         Add(CommonOptions.Verbose);
         Add(CommonOptions.Encoding);
         Add(CommonOptions.SkipRows);
+        Add(CommonOptions.Json);
+    }
+
+    /// <summary>The run whose answer is one JSON document; null when the command speaks to a person.</summary>
+    private JsonRun? _json;
+
+    /// <summary>
+    /// Sets what the command does. With <c>--json</c> nothing it says reaches the console, and the document is written once it has ended.
+    /// </summary>
+    protected void Runs(Func<ParseResult, Task<int>> work) => SetAction(async parseResult =>
+    {
+        if (!parseResult.GetValue(CommonOptions.Json))
+            return await work(parseResult);
+
+        var console = AnsiConsole.Console;
+        var run = _json = new JsonRun(Name);
+        try
+        {
+            AnsiConsole.Console = AnsiConsole.Create(new AnsiConsoleSettings { Out = new AnsiConsoleOutput(TextWriter.Null) });
+            var exitCode = await work(parseResult);
+            console.Profile.Out.Writer.WriteLine(run.Document(exitCode));
+            return exitCode;
+        }
+        finally
+        {
+            AnsiConsole.Console = console;
+            _json = null;
+        }
+    });
+
+    /// <summary>Runs the command's task, whose counts are what <c>--json</c> answers with.</summary>
+    protected Task<bool> RunTaskAsync(ITask task, TaskContext context)
+    {
+        if (_json is not null)
+            _json.Task = task;
+        return task.ExecuteAsync(context);
+    }
+
+    /// <summary>Gives the columns a report-only run found to <c>--json</c>; false when the command is to say them itself.</summary>
+    protected bool ReportsAsJson(ColumnReport? report)
+    {
+        if (_json is null)
+            return false;
+
+        _json.Report = report;
+        return true;
     }
 
     /// <summary>Whether <c>--quiet</c> was given: only errors are written, to the console and to the log.</summary>
@@ -92,6 +140,9 @@ public abstract class BaseCommand : Command
             AnsiConsole.Write(table);
         }
 
+        foreach (var (name, _, error) in results.Where(result => !result.IsValid))
+            _json?.Fail($"{name}: {error ?? "Invalid"}");
+
         if (failed)
             DisplayError("Validation failed. Please check your inputs.");
 
@@ -100,11 +151,13 @@ public abstract class BaseCommand : Command
 
     protected void DisplayError(string message)
     {
+        _json?.Fail(message);
         AnsiConsole.MarkupLine($"[red]✗[/] {Markup.Escape(message)}");
     }
 
     protected void DisplayWarning(string message)
     {
+        _json?.Warn(message, message);
         if (Quiet)
             return;
 
@@ -149,7 +202,10 @@ public abstract class BaseCommand : Command
             Logger.LogError(ex, "Error executing command");
         }
 
-        DisplayError($"Error: {ex.Message}");
+        if (_json is not null)
+            _json.Fail(ex.Message);
+        else
+            DisplayError($"Error: {ex.Message}");
 
         return ex switch
         {
@@ -243,6 +299,7 @@ public static class CommonOptions
     public static readonly Option<bool> Verbose;
     public static readonly Option<string> Encoding;
     public static readonly Option<int> SkipRows;
+    public static readonly Option<bool> Json;
 
     static CommonOptions()
     {
@@ -274,6 +331,12 @@ public static class CommonOptions
         {
             Description = "Number of rows to skip before header",
             DefaultValueFactory = _ => 0
+        };
+
+        Json = new Option<bool>("--json")
+        {
+            Description = "Write what was read, written and warned of as one JSON document, and nothing else",
+            DefaultValueFactory = _ => false
         };
     }
 }

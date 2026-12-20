@@ -35,7 +35,7 @@ public class ColumnInteractionCommand : BaseCommand
         Add(_expressionOption);
         Add(_defaultValueOption);
 
-        this.SetAction(async (parseResult) =>
+        Runs(async (parseResult) =>
         {
             var inputPath = parseResult.GetValue(_inputOption)!;
             var outputPath = parseResult.GetValue(_outputOption)!;
@@ -94,7 +94,7 @@ public class ColumnInteractionCommand : BaseCommand
                     var task = new ColumnInteractionTask(taskLogger);
                     var taskContext = new TaskContext(options);
 
-                    var success = await task.ExecuteAsync(taskContext);
+                    var success = await RunTaskAsync(task, taskContext);
                     if (success)
                     {
                         DisplaySuccess($"Column interaction complete: {outputPath}");

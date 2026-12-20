@@ -29,7 +29,7 @@ public class FillMissingValuesCommand : BaseCommand
         Add(_appendOption);
         Add(_templateOption);
 
-        this.SetAction(async (parseResult) =>
+        Runs(async (parseResult) =>
         {
             var encoding = parseResult.GetValue(CommonOptions.Encoding) ?? "auto";
             var skipRows = parseResult.GetValue(CommonOptions.SkipRows);
@@ -104,7 +104,7 @@ public class FillMissingValuesCommand : BaseCommand
                     var task = new FillMissingValuesTask(taskLogger);
                     var taskContext = new TaskContext(options);
 
-                    var success = await task.ExecuteAsync(taskContext);
+                    var success = await RunTaskAsync(task, taskContext);
                     if (success)
                     {
                         DisplaySuccess($"Missing values filled: {outputPath}");

@@ -31,7 +31,7 @@ public class FilterRowsCommand : BaseCommand
         Add(_conditionsOption);
 
         // Set the handler
-        this.SetAction(async (parseResult) =>
+        Runs(async (parseResult) =>
         {
             var inputPath = parseResult.GetValue(_inputOption)!;
             var outputPath = parseResult.GetValue(_outputOption)!;
@@ -147,7 +147,7 @@ public class FilterRowsCommand : BaseCommand
                     }
 
                     ctx.Status("Applying filters...");
-                    var success = await task.ExecuteAsync(taskContext);
+                    var success = await RunTaskAsync(task, taskContext);
 
                     if (success)
                     {
