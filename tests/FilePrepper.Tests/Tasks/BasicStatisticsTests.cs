@@ -256,6 +256,30 @@ public class BasicStatisticsTests : TaskBaseTest<BasicStatisticsTask>
         Assert.Contains("Value_stat_ZScore", lines[0]);
     }
 
+    private string[] Described(string column, params StatisticType[] statistics)
+    {
+        File.WriteAllText(_testInputPath, "x\n" + column.Replace(',', '\n') + "\n");
+        Assert.True(new BasicStatisticsTask(_mockLogger.Object).Execute(new TaskContext(new BasicStatisticsOption
+        {
+            InputPath = _testInputPath,
+            OutputPath = _testOutputPath,
+            TargetColumns = ["x"],
+            Statistics = statistics,
+        })));
+        return File.ReadAllLines(_testOutputPath)[1..];
+    }
+
+    [Fact]
+    public void The_robust_score_of_an_outlier_says_how_far_out_it_is()
+    {
+        // Median 101, median deviation 2: (1000 - 101) / (2 * 1.4826).
+        var scores = Described("100,102,98,103,1000,97,101", StatisticType.RobustZScore).Select(line => double.Parse(line.Split(',')[1], CultureInfo.InvariantCulture)).ToList();
+
+        Assert.Equal(303.1836, scores[4], 3);
+        Assert.Equal(0.6745, scores[3], 3);
+        Assert.Equal(0, scores[6]);
+    }
+
     [Fact]
     public void The_quartiles_of_one_number_are_the_number()
     {

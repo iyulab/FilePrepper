@@ -100,7 +100,7 @@ public class BasicStatisticsTask : BaseTask<BasicStatisticsOption>
                     return number => MathUtils.CalculateZScore(number, mean, deviation);
                 case StatisticType.RobustZScore:
                     var (median, mad) = (MathUtils.CalculateMedian(_numbers), MathUtils.CalculateMAD(_numbers));
-                    return number => MathUtils.CalculateRobustZScore(MathUtils.GetWinsorizedValue(number, median, mad), median, mad);
+                    return number => MathUtils.CalculateRobustZScore(number, median, mad);
                 case StatisticType.PercentRank:
                     var sorted = NumbersRead();
                     return number => MathUtils.PercentRankIn(sorted, number);

@@ -73,16 +73,4 @@ public static class MathUtils
     {
         return mad != 0 ? (value - median) / (mad * 1.4826) : 0;
     }
-
-    public static double GetWinsorizedValue(double value, double median, double mad, double threshold = 3.0)
-    {
-        double deviation = Math.Abs(value - median);
-        double maxDeviation = mad * threshold;
-
-        if (deviation > maxDeviation)
-        {
-            return value > median ? median + maxDeviation : median - maxDeviation;
-        }
-        return value;
-    }
 }

@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   it over the column that had the name - one of the input, or another they had just made - and reported success. Rename the column that is in the
   way, or give another suffix.
 - `create-lag-features --keep-columns` refuses a column the input does not have; it was left out without a word.
+- **Breaking: `stats --stats RobustZScore` scores an outlier by its distance**, (x - median) / (1.4826 x MAD) as documented. Values were first cut to three MADs
+  from the median, so no score went beyond 2.02 however far out the value was. `MathUtils.GetWinsorizedValue`, which did that, is gone.
 - **Breaking: `unpivot` keeps a row whose values are 0.** A `0` counted as an empty cell (`0.0` did not), so by default those rows were missing from the
   output, though the option speaks of empty ones. `DataPipeline.Unpivot` did the same. To drop them, use `filter-rows` on the long table.
 - **Breaking: `drop-duplicates --columns` compares rows by those columns**, with or without `--subset-only`. Without it the columns were ignored and whole rows
