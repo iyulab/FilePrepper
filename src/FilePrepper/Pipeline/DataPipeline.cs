@@ -748,43 +748,58 @@ public class DataPipeline
     }
 
     /// <summary>
-    /// Normalize numeric columns (Min-Max or Z-Score)
+    /// Normalize numeric columns in place. A cell that is not a number stays as it is.
     /// </summary>
+    /// <param name="columns">Columns to normalize.</param>
+    /// <param name="method">Min-max, z-score (the deviation divides by n) or robust (distance from the median in interquartile ranges).</param>
+    /// <param name="minValue">What the least value becomes; for <see cref="NormalizationMethod.MinMax"/>.</param>
+    /// <param name="maxValue">What the greatest value becomes; for <see cref="NormalizationMethod.MinMax"/>.</param>
+    /// <returns>DataPipeline for chaining</returns>
+    /// <exception cref="InvalidOperationException">The method is <see cref="NormalizationMethod.Robust"/> and a column's interquartile range is zero.</exception>
     public DataPipeline Normalize(string[] columns, NormalizationMethod method, double minValue = 0, double maxValue = 1)
     {
-        var stats = CalculateColumnStats(columns);
-
+        // Every column is read before any is changed, and once however often it is named.
+        var scales = columns.Distinct(StringComparer.Ordinal).Select(column => (column, scale: ScaleOf(column, method, minValue, maxValue))).ToList();
         foreach (var row in _rows)
         {
-            foreach (var col in columns)
+            foreach (var (column, scale) in scales)
             {
-                if (!row.TryGetValue(col, out var valueStr) || !NumberText.TryParse(valueStr, out var value))
-                {
-                    continue;
-                }
-
-                var (min, max, mean, stdDev) = stats[col];
-                double normalized;
-
-                if (method == NormalizationMethod.MinMax)
-                {
-                    var range = max - min;
-                    normalized = range == 0
-                        ? minValue
-                        : ((value - min) / range) * (maxValue - minValue) + minValue;
-                }
-                else // ZScore
-                {
-                    normalized = stdDev == 0
-                        ? 0
-                        : (value - mean) / stdDev;
-                }
-
-                row[col] = NumberText.Format(normalized);
+                if (row.TryGetValue(column, out var text) && NumberText.TryParse(text, out var value))
+                    row[column] = NumberText.Format(scale(value));
             }
         }
 
         return this;
+    }
+
+    private Func<double, double> ScaleOf(string column, NormalizationMethod method, double low, double high)
+    {
+        var values = GetColumnValues(column).Where(text => NumberText.TryParse(text, out _)).Select(NumberText.Parse).ToList();
+        if (values.Count == 0)
+            return value => value;
+
+        switch (method)
+        {
+            case NormalizationMethod.MinMax:
+                var (min, range) = (values.Min(), values.Max() - values.Min());
+                return value => range == 0 ? low : (value - min) / range * (high - low) + low;
+            case NormalizationMethod.ZScore:
+                var (mean, deviation) = (values.Average(), MathUtils.CalculateStandardDeviation(values));
+                return value => deviation == 0 ? 0 : (value - mean) / deviation;
+            case NormalizationMethod.Robust:
+                var stats = SpreadOf(column);
+                return value => (value - stats.Median) / stats.IQR;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(method), method, "Not a normalization method.");
+        }
+    }
+
+    /// <summary>The statistics of a column for <see cref="NormalizationMethod.Robust"/>, which divides by its interquartile range.</summary>
+    private ColumnStatistics SpreadOf(string column)
+    {
+        var stats = GetStatistics(column);
+        return stats.IQR != 0 ? stats : throw new InvalidOperationException(
+            $"Cannot apply Robust normalization: column '{column}' has zero IQR (Q1 = Q3 = {stats.Q1})");
     }
 
     /// <summary>
@@ -1294,11 +1309,8 @@ public class DataPipeline
                 $"Cannot apply Min-Max normalization: column '{column}' has constant values (min = max = {stats.Min})");
         }
 
-        if (method == NormalizationMethod.Robust && stats.IQR == 0)
-        {
-            throw new InvalidOperationException(
-                $"Cannot apply Robust normalization: column '{column}' has zero IQR (Q1 = Q3 = {stats.Q1})");
-        }
+        if (method == NormalizationMethod.Robust)
+            SpreadOf(column);
 
         // Create normalized rows
         var newRows = new List<Dictionary<string, string>>();
@@ -1766,35 +1778,6 @@ public class DataPipeline
     #endregion
 
     #region Helper Methods
-
-    private Dictionary<string, (double min, double max, double mean, double stdDev)> CalculateColumnStats(string[] columns)
-    {
-        var stats = new Dictionary<string, (double, double, double, double)>();
-
-        foreach (var col in columns)
-        {
-            var values = _rows
-                .Select(row => row.TryGetValue(col, out var v) ? v : string.Empty)
-                .Where(v => NumberText.TryParse(v, out _))
-                .Select(NumberText.Parse)
-                .ToList();
-
-            if (!values.Any())
-            {
-                stats[col] = (0, 0, 0, 0);
-                continue;
-            }
-
-            var min = values.Min();
-            var max = values.Max();
-            var mean = values.Average();
-            var stdDev = MathUtils.CalculateStandardDeviation(values);
-
-            stats[col] = (min, max, mean, stdDev);
-        }
-
-        return stats;
-    }
 
     private static double CalculateMedian(List<double> values)
     {

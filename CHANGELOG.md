@@ -36,6 +36,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`data-sampling --method Stratified` takes as many rows as it was asked for.** Every group's share was rounded down by itself, so 10 rows of three groups of
   a third came out as 9. The rows still missing go to the largest remainders. Other rows than before are taken for the same seed.
 - **A sample of 0.29 of 100 rows is 29 rows**, not 28.
+- **`DataPipeline.Normalize(columns, NormalizationMethod.Robust)` is robust.** It wrote the z-score. It refuses a column whose interquartile range is zero, as `normalize` does.
+- `DataPipeline.Normalize` normalizes a column named twice once; the second time used the numbers of before the first.
 - **`stats --stats PercentRank` sorts a column once**, not once for every row: 20,000 rows took 35 seconds and take less than one.
 - `stats` gives the number itself as `Q1` and `Q3` of a column with one number; it gave 0.
 - `window` says a mistake of the caller in one line, as the other commands do; it wrote the stack as well.
