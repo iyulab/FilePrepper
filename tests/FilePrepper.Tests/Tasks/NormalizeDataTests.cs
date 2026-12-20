@@ -191,10 +191,10 @@ public class NormalizeDataTests : TaskBaseTest<NormalizeDataTask>
     }
 
     [Fact]
-    public void Execute_ZScoreNormalization_ZeroVariance_ShouldSetToMean()
+    public void Execute_ZScoreNormalization_ZeroVariance_ShouldSetToZero()
     {
         // Arrange
-        // All values the same => mean=10, std=0 => we store them at the mean (10)
+        // All values the same => each is at the mean, 0 deviations from it
         WriteTestFileLines(
             "Id,Score",
             "1,10",
@@ -221,9 +221,8 @@ public class NormalizeDataTests : TaskBaseTest<NormalizeDataTask>
 
         var lines = ReadOutputFileLines();
         Assert.Equal(3, lines.Length); // header + 2 rows
-        // Zero variance => set values to mean=10
-        Assert.Contains("1,10", lines[1]);
-        Assert.Contains("2,10", lines[2]);
+        Assert.Equal("1,0", lines[1]);
+        Assert.Equal("2,0", lines[2]);
     }
 
     [Fact]

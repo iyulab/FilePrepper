@@ -192,7 +192,7 @@ public class StatisticalFunctionsTests
     }
 
     [Fact]
-    public void Normalize_ZScore_WithConstantValues_ThrowsInvalidOperationException()
+    public void Normalize_ZScore_WithConstantValues_GivesZero()
     {
         // Arrange
         var data = DataPipeline.FromData(new[]
@@ -202,10 +202,11 @@ public class StatisticalFunctionsTests
             new Dictionary<string, string> { ["value"] = "42" }
         });
 
-        // Act & Assert
-        Action act = () => data.Normalize("value", NormalizationMethod.ZScore);
-        act.Should().Throw<InvalidOperationException>()
-            .WithMessage("*zero standard deviation*");
+        // Act
+        var normalized = data.Normalize("value", NormalizationMethod.ZScore);
+
+        // Assert
+        normalized.GetColumn("value_normalized").Should().Equal("0", "0", "0");
     }
 
     [Fact]
