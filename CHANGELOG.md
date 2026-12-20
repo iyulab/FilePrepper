@@ -21,6 +21,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   compared. `--subset-only` is still taken, and refuses a run that names no column.
 - **Breaking: `data-sampling` refuses a `--size` like 2.7**, which is neither a share of the rows nor a number of them; it took 2. `--method Systematic` no longer asks for
   a size, which it never used.
+- **Breaking: `DataPipeline` refuses a new column whose name is taken**, as the commands do: `Rolling`, `ExtractDateFeatures`, `RenameColumn`, `Resample`, `Aggregate`, `Normalize` under
+  its default name, and the source and metadata columns of `ConcatCsvAsync`. They wrote over the column or made a second of its name, which cannot be read back.
 - `drop-duplicates`, `unpivot`, `explode`, `split-list`, `stats`, `window --type rolling` and `data-sampling` read a delimited file a row at a time instead of
   holding it: 1,000,000 rows of 7 columns (46 MB) took 0.7 to 2.1 GB and take 50 to 270 MB. `drop-duplicates` keeps the cells it compares, `stats` the numbers
   of its columns, `data-sampling` the rows it takes. The output replaces an existing file only when it is complete.
@@ -40,6 +42,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `DataPipeline.Normalize` normalizes a column named twice once; the second time used the numbers of before the first.
 - **A pipeline keeps a column the first row has no value for.** `DataPipeline.FromData` and the `Normalize` that adds a column took the columns from the first row, so
   one that only later rows had - the year of a date, when the first date is not one - was gone. An aggregate of no groups keeps its columns too.
+- `DataPipeline.ConcatCsvAsync` joins files that have a `SourceFile` column of their own; the second was refused for a header that does not match.
 - **`stats --stats PercentRank` sorts a column once**, not once for every row: 20,000 rows took 35 seconds and take less than one.
 - `stats` gives the number itself as `Q1` and `Q3` of a column with one number; it gave 0.
 - `window` says a mistake of the caller in one line, as the other commands do; it wrote the stack as well.

@@ -47,13 +47,17 @@ internal static class HeaderNames
     /// <param name="remedy">What the user can do, as a sentence.</param>
     public static void RefuseTaken(IEnumerable<string> made, IEnumerable<string> others, string remedy)
     {
+        if (Taken(made, others, remedy) is { } message)
+            throw new ValidationException(message, ValidationExceptionErrorCode.General);
+    }
+
+    /// <summary>What <see cref="RefuseTaken"/> says, or null when every name is free.</summary>
+    public static string? Taken(IEnumerable<string> made, IEnumerable<string> others, string remedy)
+    {
         var taken = others.ToHashSet(StringComparer.Ordinal);
         var clashes = made.Where(name => !taken.Add(name)).Distinct(StringComparer.Ordinal).ToList();
-        if (clashes.Count == 0)
-            return;
-
-        throw new ValidationException(
-            $"A new column would have the name of another: {string.Join(", ", clashes.Select(name => $"'{name}'"))}. {remedy}",
-            ValidationExceptionErrorCode.General);
+        return clashes.Count == 0
+            ? null
+            : $"A new column would have the name of another: {string.Join(", ", clashes.Select(name => $"'{name}'"))}. {remedy}";
     }
 }

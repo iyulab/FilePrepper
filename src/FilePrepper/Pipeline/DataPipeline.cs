@@ -261,6 +261,7 @@ public class DataPipeline
 
         var allRows = new List<Dictionary<string, string>>();
         List<string>? headers = null;
+        List<string> dataHeaders = [];
 
         foreach (var filePath in files)
         {
@@ -279,22 +280,19 @@ public class DataPipeline
                 // First file: establish schema
                 if (headers == null)
                 {
-                    headers = new List<string>(currentHeaders);  // Create copy, not reference
-
-                    // Add source column to headers if requested
-                    if (addSourceColumn && !headers.Contains(sourceColumnName))
-                    {
-                        headers.Add(sourceColumnName);
-                    }
+                    string[] added = addSourceColumn ? [sourceColumnName] : [];
+                    HeaderNames.RefuseTaken(added, currentHeaders, "Give the source column another name.");
+                    dataHeaders = currentHeaders;
+                    headers = [.. currentHeaders, .. added];
                 }
                 else
                 {
                     // Subsequent files: validate headers match
-                    if (!currentHeaders.SequenceEqual(headers.Where(h => h != sourceColumnName)))
+                    if (!currentHeaders.SequenceEqual(dataHeaders))
                     {
                         throw new InvalidOperationException(
                             $"Header mismatch in file '{fileName}'. " +
-                            $"Expected: [{string.Join(", ", headers.Where(h => h != sourceColumnName))}], " +
+                            $"Expected: [{string.Join(", ", dataHeaders)}], " +
                             $"Found: [{string.Join(", ", currentHeaders)}]");
                     }
                 }
@@ -368,6 +366,7 @@ public class DataPipeline
 
         var allRows = new List<Dictionary<string, string>>();
         List<string>? headers = null;
+        List<string> dataHeaders = [];
         var metadataHeaders = new List<string>();
 
         // Build metadata headers based on options
@@ -424,12 +423,12 @@ public class DataPipeline
 
                 if (headers == null)
                 {
-                    headers = new List<string>(currentHeaders);
-                    headers.AddRange(metadataHeaders);
+                    HeaderNames.RefuseTaken(metadataHeaders, currentHeaders, "Give the metadata columns other names.");
+                    dataHeaders = currentHeaders;
+                    headers = [.. currentHeaders, .. metadataHeaders];
                 }
                 else
                 {
-                    var dataHeaders = headers.Where(h => !metadataHeaders.Contains(h)).ToList();
                     if (!currentHeaders.SequenceEqual(dataHeaders))
                     {
                         throw new InvalidOperationException(
@@ -655,8 +654,13 @@ public class DataPipeline
     /// <summary>
     /// Rename a column
     /// </summary>
+    /// <exception cref="ArgumentException">Another column has the new name.</exception>
     public DataPipeline RenameColumn(string oldName, string newName)
     {
+        if (oldName == newName)
+            return this;
+        RefuseTaken([newName], "Rename or remove that column first.", nameof(newName));
+
         var index = _columnNames.IndexOf(oldName);
         if (index >= 0)
         {
@@ -1081,6 +1085,7 @@ public class DataPipeline
     /// <param name="features">Features to extract (flags)</param>
     /// <param name="removeOriginal">Remove original DateTime column (default: false)</param>
     /// <returns>DataPipeline for chaining</returns>
+    /// <exception cref="ArgumentException">The table has a column of the name of one of the features.</exception>
     public DataPipeline ExtractDateFeatures(string columnName, DateFeatures features, bool removeOriginal = false)
     {
         var newColumns = new List<string>();
@@ -1095,14 +1100,8 @@ public class DataPipeline
         if (features.HasFlag(DateFeatures.WeekOfYear)) newColumns.Add($"{columnName}_WeekOfYear");
         if (features.HasFlag(DateFeatures.Quarter)) newColumns.Add($"{columnName}_Quarter");
 
-        // Add new columns to column names
-        foreach (var col in newColumns)
-        {
-            if (!_columnNames.Contains(col))
-            {
-                _columnNames.Add(col);
-            }
-        }
+        RefuseTaken(newColumns, "Rename or remove that column first.", nameof(columnName));
+        _columnNames.AddRange(newColumns);
 
         foreach (var row in _rows)
         {
@@ -1291,7 +1290,7 @@ public class DataPipeline
     /// </summary>
     /// <param name="column">Column name to normalize</param>
     /// <param name="method">Normalization method (ZScore, MinMax, or Robust)</param>
-    /// <param name="outputColumn">Optional output column name (default: {column}_normalized)</param>
+    /// <param name="outputColumn">Optional output column name (default: {column}_normalized, which must be free). A column named here is written over.</param>
     /// <returns>New DataPipeline with normalized column added</returns>
     /// <exception cref="ArgumentException">Thrown when column doesn't exist</exception>
     /// <exception cref="InvalidOperationException">Thrown when the range (MinMax) or the interquartile range (Robust) is zero. A column of one value has the z-score 0</exception>
@@ -1309,6 +1308,8 @@ public class DataPipeline
 
         var stats = GetStatistics(column);
         var outCol = outputColumn ?? $"{column}_normalized";
+        if (outputColumn is null)
+            RefuseTaken([outCol], "Name the output column.", nameof(outputColumn));
 
         // Validate normalization feasibility
         if (method == NormalizationMethod.MinMax && stats.Min == stats.Max)
@@ -1575,6 +1576,10 @@ public class DataPipeline
     /// <returns>New DataPipeline with aggregated rows</returns>
     public DataPipeline Resample(string timeColumn, string window, AggregationMethod method, string[] targetColumns)
     {
+        targetColumns = [.. targetColumns.Distinct(StringComparer.Ordinal)];
+        if (targetColumns.Contains(timeColumn))
+            throw new ArgumentException($"'{timeColumn}' holds the start of the window in the result and cannot be aggregated as well.", nameof(targetColumns));
+
         // Parse window specification (e.g., "5T" = 5 minutes)
         if (!ResampleWindow.TryParse(window, out var windowSpan, out var windowError))
         {
@@ -1645,6 +1650,7 @@ public class DataPipeline
     /// <param name="targetColumns">Columns to aggregate (numeric columns only)</param>
     /// <param name="outputSuffix">Suffix to add to output column names (default: "_rolling")</param>
     /// <returns>DataPipeline with new rolling aggregation columns added</returns>
+    /// <exception cref="ArgumentException">The window is empty, or the table has a column of the name of a new one.</exception>
     public DataPipeline Rolling(int windowSize, AggregationMethod method, string[] targetColumns, string? outputSuffix = "_rolling")
     {
         if (windowSize < 1)
@@ -1654,15 +1660,10 @@ public class DataPipeline
 
         outputSuffix ??= "_rolling";
 
-        // Add new column names
+        targetColumns = [.. targetColumns.Distinct(StringComparer.Ordinal)];
         var newColumns = targetColumns.Select(col => $"{col}{outputSuffix}").ToList();
-        foreach (var col in newColumns)
-        {
-            if (!_columnNames.Contains(col))
-            {
-                _columnNames.Add(col);
-            }
-        }
+        RefuseTaken(newColumns, "Give another suffix.", nameof(outputSuffix));
+        _columnNames.AddRange(newColumns);
 
         var windows = targetColumns.Zip(newColumns, (column, output) => new RollingWindow(column, output, windowSize)).ToList();
         foreach (var row in _rows)
@@ -1786,6 +1787,13 @@ public class DataPipeline
     #endregion
 
     #region Helper Methods
+
+    /// <summary>Throws when a column about to be made has the name of one of the table's, which it would be written over.</summary>
+    private void RefuseTaken(IEnumerable<string> made, string remedy, string parameter)
+    {
+        if (HeaderNames.Taken(made, _columnNames, remedy) is { } message)
+            throw new ArgumentException(message, parameter);
+    }
 
     private static double CalculateMedian(List<double> values)
     {

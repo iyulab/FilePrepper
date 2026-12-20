@@ -29,7 +29,7 @@ public class GroupedDataPipeline
     /// <param name="keepKey">Include grouping key in result (default: true)</param>
     /// <param name="suffixFormat">Suffix format for output columns. Use {method} placeholder (default: "_{method}")</param>
     /// <returns>New DataPipeline with aggregated results</returns>
-    /// <exception cref="ArgumentException">Thrown when aggregation column doesn't exist</exception>
+    /// <exception cref="ArgumentException">Thrown when aggregation column doesn't exist, or two columns of the result would have one name</exception>
     public DataPipeline Aggregate(
         (string column, AggregationMethod method)[] aggregations,
         bool keepKey = true,
@@ -67,13 +67,11 @@ public class GroupedDataPipeline
             resultColumns.Add(_keyColumn);
         }
 
-        // Build result column names from aggregations
-        foreach (var (column, method) in aggregations)
-        {
-            var suffix = suffixFormat?.Replace("{method}", method.ToString().ToLowerInvariant())
-                         ?? $"_{method.ToString().ToLowerInvariant()}";
-            resultColumns.Add($"{column}{suffix}");
-        }
+        aggregations = [.. aggregations.Distinct()];
+        var outputColumns = aggregations.Select(aggregation => OutputColumn(aggregation.column, aggregation.method, suffixFormat)).ToList();
+        if (HeaderNames.Taken(outputColumns, resultColumns, "Give a suffix that tells them apart, like \"_{method}\".") is { } message)
+            throw new ArgumentException(message, nameof(suffixFormat));
+        resultColumns.AddRange(outputColumns);
 
         // Process each group
         foreach (var group in groups.OrderBy(g => g.Key, StringComparer.Ordinal)) // Sort by key, ordinally, so the rows come out in the same order on every machine
@@ -89,9 +87,7 @@ public class GroupedDataPipeline
             // Apply each aggregation
             foreach (var (column, method) in aggregations)
             {
-                var suffix = suffixFormat?.Replace("{method}", method.ToString().ToLowerInvariant())
-                             ?? $"_{method.ToString().ToLowerInvariant()}";
-                var outputColumn = $"{column}{suffix}";
+                var outputColumn = OutputColumn(column, method, suffixFormat);
 
                 // A count is of the cells that hold something — a date or a name counts as much as a number — and is 0 for none.
                 if (method == AggregationMethod.Count)
@@ -136,6 +132,9 @@ public class GroupedDataPipeline
 
         return new DataPipeline(resultRows, resultColumns);
     }
+
+    private static string OutputColumn(string column, AggregationMethod method, string? suffixFormat) =>
+        column + (suffixFormat ?? "_{method}").Replace("{method}", method.ToString().ToLowerInvariant());
 
     // A group's rows are a sample of what the group stands for: its spread divides by n - 1.
     private static double CalculateAggregation(List<double> values, AggregationMethod method) =>
