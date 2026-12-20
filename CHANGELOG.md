@@ -23,6 +23,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a size, which it never used.
 - **Breaking: `DataPipeline` refuses a new column whose name is taken**, as the commands do: `Rolling`, `ExtractDateFeatures`, `RenameColumn`, `Resample`, `Aggregate`, `Normalize` under
   its default name, and the source and metadata columns of `ConcatCsvAsync`. They wrote over the column or made a second of its name, which cannot be read back.
+- **Breaking: `DataPipeline` refuses a column it does not have** in `RemoveColumns`, `RenameColumn`, `Normalize`, `FillMissing`, `ParseDateTime`, `ParseKoreanTime`, `ParseExcelDate`,
+  `ExtractDateFeatures`, `Rolling` and `Resample`, as it did in the others. A mistyped name was passed over, or gave an empty column. A table made of no rows has no columns and takes any name.
 - `drop-duplicates`, `unpivot`, `explode`, `split-list`, `stats`, `window --type rolling` and `data-sampling` read a delimited file a row at a time instead of
   holding it: 1,000,000 rows of 7 columns (46 MB) took 0.7 to 2.1 GB and take 50 to 270 MB. `drop-duplicates` keeps the cells it compares, `stats` the numbers
   of its columns, `data-sampling` the rows it takes. The output replaces an existing file only when it is complete.

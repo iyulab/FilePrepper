@@ -639,6 +639,7 @@ public class DataPipeline
     /// </summary>
     public DataPipeline RemoveColumns(params string[] columnNames)
     {
+        RefuseMissing(columnNames, nameof(columnNames));
         foreach (var colName in columnNames)
         {
             _columnNames.Remove(colName);
@@ -657,6 +658,7 @@ public class DataPipeline
     /// <exception cref="ArgumentException">Another column has the new name.</exception>
     public DataPipeline RenameColumn(string oldName, string newName)
     {
+        RefuseMissing([oldName], nameof(oldName));
         if (oldName == newName)
             return this;
         RefuseTaken([newName], "Rename or remove that column first.", nameof(newName));
@@ -770,6 +772,8 @@ public class DataPipeline
     /// <exception cref="InvalidOperationException">The method is <see cref="NormalizationMethod.Robust"/> and a column's interquartile range is zero.</exception>
     public DataPipeline Normalize(string[] columns, NormalizationMethod method, double minValue = 0, double maxValue = 1)
     {
+        RefuseMissing(columns, nameof(columns));
+
         // Every column is read before any is changed, and once however often it is named.
         var scales = columns.Distinct(StringComparer.Ordinal).Select(column => (column, scale: ScaleOf(column, method, minValue, maxValue))).ToList();
         foreach (var row in _rows)
@@ -829,6 +833,7 @@ public class DataPipeline
             throw new ArgumentException("FillMethod.Constant needs the constant to write.", nameof(constantValue));
         if (!Enum.IsDefined(method))
             throw new ArgumentOutOfRangeException(nameof(method), method, "Not a fill method.");
+        RefuseMissing(columns, nameof(columns));
 
         foreach (var col in columns)
         {
@@ -940,6 +945,7 @@ public class DataPipeline
     /// <returns>DataPipeline for chaining</returns>
     public DataPipeline ParseDateTime(string columnName, string format, string outputFormat = "yyyy-MM-dd HH:mm:ss")
     {
+        RefuseMissing([columnName], nameof(columnName));
         foreach (var row in _rows)
         {
             if (row.TryGetValue(columnName, out var valueStr) && !string.IsNullOrWhiteSpace(valueStr))
@@ -966,6 +972,7 @@ public class DataPipeline
         string targetColumnName,
         DateTime? baseDate = null)
     {
+        RefuseMissing([columnName], nameof(columnName));
         var baseDt = baseDate ?? new DateTime(2000, 1, 1);
 
         // Add target column if not exists
@@ -1064,6 +1071,7 @@ public class DataPipeline
     /// <returns>DataPipeline for chaining</returns>
     public DataPipeline ParseExcelDate(string columnName, string outputFormat = "yyyy-MM-dd")
     {
+        RefuseMissing([columnName], nameof(columnName));
         var excelEpoch = new DateTime(1899, 12, 30); // Excel date origin
 
         foreach (var row in _rows)
@@ -1088,6 +1096,7 @@ public class DataPipeline
     /// <exception cref="ArgumentException">The table has a column of the name of one of the features.</exception>
     public DataPipeline ExtractDateFeatures(string columnName, DateFeatures features, bool removeOriginal = false)
     {
+        RefuseMissing([columnName], nameof(columnName));
         var newColumns = new List<string>();
 
         if (features.HasFlag(DateFeatures.Year)) newColumns.Add($"{columnName}_Year");
@@ -1577,6 +1586,8 @@ public class DataPipeline
     public DataPipeline Resample(string timeColumn, string window, AggregationMethod method, string[] targetColumns)
     {
         targetColumns = [.. targetColumns.Distinct(StringComparer.Ordinal)];
+        RefuseMissing([timeColumn], nameof(timeColumn));
+        RefuseMissing(targetColumns, nameof(targetColumns));
         if (targetColumns.Contains(timeColumn))
             throw new ArgumentException($"'{timeColumn}' holds the start of the window in the result and cannot be aggregated as well.", nameof(targetColumns));
 
@@ -1661,6 +1672,7 @@ public class DataPipeline
         outputSuffix ??= "_rolling";
 
         targetColumns = [.. targetColumns.Distinct(StringComparer.Ordinal)];
+        RefuseMissing(targetColumns, nameof(targetColumns));
         var newColumns = targetColumns.Select(col => $"{col}{outputSuffix}").ToList();
         RefuseTaken(newColumns, "Give another suffix.", nameof(outputSuffix));
         _columnNames.AddRange(newColumns);
@@ -1787,6 +1799,19 @@ public class DataPipeline
     #endregion
 
     #region Helper Methods
+
+    /// <summary>Throws when the table does not have one of <paramref name="columns"/>. A table made of no rows has no columns to be known by.</summary>
+    private void RefuseMissing(IEnumerable<string> columns, string parameter)
+    {
+        if (_columnNames.Count == 0 && _rows.Count == 0)
+            return;
+        var missing = columns.Where(column => !_columnNames.Contains(column)).Distinct(StringComparer.Ordinal).ToList();
+        if (missing.Count > 0)
+        {
+            throw new ArgumentException(
+                $"Column {string.Join(", ", missing.Select(column => $"'{column}'"))} not found. Available columns: {string.Join(", ", _columnNames)}", parameter);
+        }
+    }
 
     /// <summary>Throws when a column about to be made has the name of one of the table's, which it would be written over.</summary>
     private void RefuseTaken(IEnumerable<string> made, string remedy, string parameter)
