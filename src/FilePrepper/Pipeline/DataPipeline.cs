@@ -947,15 +947,17 @@ public class DataPipeline
     }
 
     /// <summary>
-    /// Parse DateTime column from string format
+    /// Parse DateTime column from string format. A cell that is not written so stays as it is.
     /// </summary>
     /// <param name="columnName">Column to parse</param>
     /// <param name="format">DateTime format (e.g., "yyyy-MM-dd HH:mm", "yyyy-MM-dd")</param>
     /// <param name="outputFormat">Output format (default: ISO 8601 "yyyy-MM-dd HH:mm:ss")</param>
+    /// <param name="unread">Told how many cells were not read, when there are any.</param>
     /// <returns>DataPipeline for chaining</returns>
-    public DataPipeline ParseDateTime(string columnName, string format, string outputFormat = "yyyy-MM-dd HH:mm:ss")
+    public DataPipeline ParseDateTime(string columnName, string format, string outputFormat = "yyyy-MM-dd HH:mm:ss", Action<UnreadCells>? unread = null)
     {
         RefuseMissing([columnName], nameof(columnName));
+        var notRead = new UnreadTally(columnName);
         foreach (var row in _rows)
         {
             if (row.TryGetValue(columnName, out var valueStr) && !string.IsNullOrWhiteSpace(valueStr))
@@ -964,9 +966,14 @@ public class DataPipeline
                 {
                     row[columnName] = DateText.Format(dt, outputFormat);
                 }
+                else
+                {
+                    notRead.Add(valueStr);
+                }
             }
         }
 
+        notRead.Tell(unread);
         return this;
     }
 
@@ -976,13 +983,16 @@ public class DataPipeline
     /// <param name="columnName">Source column with Korean time string</param>
     /// <param name="targetColumnName">Target column for parsed DateTime</param>
     /// <param name="baseDate">Base date to use (default: 2000-01-01)</param>
+    /// <param name="unread">Told how many cells were not read, when there are any.</param>
     /// <returns>DataPipeline for chaining</returns>
     public DataPipeline ParseKoreanTime(
         string columnName,
         string targetColumnName,
-        DateTime? baseDate = null)
+        DateTime? baseDate = null,
+        Action<UnreadCells>? unread = null)
     {
         RefuseMissing([columnName], nameof(columnName));
+        var notRead = new UnreadTally(columnName);
         var baseDt = baseDate ?? new DateTime(2000, 1, 1);
 
         // Add target column if not exists
@@ -995,7 +1005,10 @@ public class DataPipeline
         {
             if (row.TryGetValue(columnName, out var timeStr) && !string.IsNullOrWhiteSpace(timeStr))
             {
-                row[targetColumnName] = TryParseKoreanTime(timeStr.Trim(), baseDt, out var time) ? DateText.Format(time) : string.Empty;
+                var read = TryParseKoreanTime(timeStr.Trim(), baseDt, out var time);
+                if (!read)
+                    notRead.Add(timeStr);
+                row[targetColumnName] = read ? DateText.Format(time) : string.Empty;
             }
             else
             {
@@ -1003,6 +1016,7 @@ public class DataPipeline
             }
         }
 
+        notRead.Tell(unread);
         return this;
     }
 
@@ -1036,39 +1050,47 @@ public class DataPipeline
     }
 
     /// <summary>
-    /// Parse Excel numeric date to DateTime
+    /// Parse Excel numeric date to DateTime. A cell that is not a number, or one no date has, stays as it is.
     /// </summary>
     /// <param name="columnName">Column containing Excel numeric dates</param>
-    /// <param name="outputFormat">Output format (default: ISO 8601 "yyyy-MM-dd HH:mm:ss")</param>
+    /// <param name="outputFormat">Output format (default: "yyyy-MM-dd")</param>
+    /// <param name="unread">Told how many cells were not read, when there are any.</param>
     /// <returns>DataPipeline for chaining</returns>
-    public DataPipeline ParseExcelDate(string columnName, string outputFormat = "yyyy-MM-dd")
+    public DataPipeline ParseExcelDate(string columnName, string outputFormat = "yyyy-MM-dd", Action<UnreadCells>? unread = null)
     {
         RefuseMissing([columnName], nameof(columnName));
+        var notRead = new UnreadTally(columnName);
         var excelEpoch = new DateTime(1899, 12, 30); // Excel date origin
+        // The days from it to the first date there is, and to the end of the last.
+        var (first, end) = ((DateTime.MinValue - excelEpoch).TotalDays, (DateTime.MaxValue.Date - excelEpoch).TotalDays + 1);
 
         foreach (var row in _rows)
         {
-            if (row.TryGetValue(columnName, out var valueStr) && NumberText.TryParse(valueStr, out var excelDate))
-            {
-                var dt = excelEpoch.AddDays(excelDate);
-                row[columnName] = DateText.Format(dt, outputFormat);
-            }
+            if (!row.TryGetValue(columnName, out var valueStr) || string.IsNullOrWhiteSpace(valueStr))
+                continue;
+            if (NumberText.TryParse(valueStr, out var excelDate) && excelDate >= first && excelDate < end)
+                row[columnName] = DateText.Format(excelEpoch.AddDays(excelDate), outputFormat);
+            else
+                notRead.Add(valueStr);
         }
 
+        notRead.Tell(unread);
         return this;
     }
 
     /// <summary>
-    /// Extract date/time features from DateTime column
+    /// Extract date/time features from DateTime column. The features of a cell that is not a date are empty.
     /// </summary>
     /// <param name="columnName">DateTime column to extract from</param>
     /// <param name="features">Features to extract (flags)</param>
-    /// <param name="removeOriginal">Remove original DateTime column (default: false)</param>
+    /// <param name="removeOriginal">Remove original DateTime column, the cells that are not dates with it (default: false)</param>
+    /// <param name="unread">Told how many cells were not read, when there are any.</param>
     /// <returns>DataPipeline for chaining</returns>
     /// <exception cref="ArgumentException">The table has a column of the name of one of the features.</exception>
-    public DataPipeline ExtractDateFeatures(string columnName, DateFeatures features, bool removeOriginal = false)
+    public DataPipeline ExtractDateFeatures(string columnName, DateFeatures features, bool removeOriginal = false, Action<UnreadCells>? unread = null)
     {
         RefuseMissing([columnName], nameof(columnName));
+        var notRead = new UnreadTally(columnName);
         var newColumns = new List<string>();
 
         if (features.HasFlag(DateFeatures.Year)) newColumns.Add($"{columnName}_Year");
@@ -1102,7 +1124,13 @@ public class DataPipeline
                     row[$"{columnName}_WeekOfYear"] = DateText.WeekOfYear(dt).ToString(CultureInfo.InvariantCulture);
                 }
             }
+            else if (!string.IsNullOrWhiteSpace(valueStr))
+            {
+                notRead.Add(valueStr);
+            }
         }
+
+        notRead.Tell(unread);
 
         if (removeOriginal)
         {
@@ -1777,6 +1805,25 @@ public class DataPipeline
     // Most steps change the rows in place, so a pipeline made beside this one needs rows of its own.
     private static IEnumerable<Dictionary<string, string>> CopiesOf(IEnumerable<Dictionary<string, string>> rows) =>
         rows.Select(row => new Dictionary<string, string>(row));
+
+    /// <summary>Counts the cells a step could not read, to say it once for the column.</summary>
+    private sealed class UnreadTally(string column)
+    {
+        private int _count;
+        private string _first = string.Empty;
+
+        public void Add(string cell)
+        {
+            if (_count++ == 0)
+                _first = cell;
+        }
+
+        public void Tell(Action<UnreadCells>? listener)
+        {
+            if (_count > 0)
+                listener?.Invoke(new UnreadCells(column, _count, _first));
+        }
+    }
 
     /// <summary>Throws when the table does not have one of <paramref name="columns"/>. A table made of no rows has no columns to be known by.</summary>
     private void RefuseMissing(IEnumerable<string> columns, string parameter)

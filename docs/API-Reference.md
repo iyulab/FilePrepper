@@ -56,6 +56,11 @@ DataPipeline FilterRows(Func<Dictionary<string, string>, bool> predicate)
 DataPipeline Normalize(string[] columns, NormalizationMethod method, double minValue = 0, double maxValue = 1)
 DataPipeline FillMissing(string[] columns, FillMethod method, string? constantValue = null)
 DataPipeline ReplaceValues(string[] columns, IReadOnlyDictionary<string, string> replacements)
+// Dates; `unread` is told how many cells of the column could not be read, and the first of them
+DataPipeline ParseDateTime(string columnName, string format, string outputFormat = "yyyy-MM-dd HH:mm:ss", Action<UnreadCells>? unread = null)
+DataPipeline ParseKoreanTime(string columnName, string targetColumnName, DateTime? baseDate = null, Action<UnreadCells>? unread = null)
+DataPipeline ParseExcelDate(string columnName, string outputFormat = "yyyy-MM-dd", Action<UnreadCells>? unread = null)
+DataPipeline ExtractDateFeatures(string columnName, DateFeatures features, bool removeOriginal = false, Action<UnreadCells>? unread = null)
 
 // NEW in v0.4.4: Advanced Analytics
 GroupedDataPipeline GroupBy(string keyColumn)

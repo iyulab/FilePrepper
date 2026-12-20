@@ -157,6 +157,26 @@ public class DataPipelineTests
     }
 
     [Fact]
+    public void The_steps_that_read_dates_say_how_many_cells_are_none()
+    {
+        static DataPipeline Table(params string[] cells) => DataPipeline.FromData(cells.Select(cell => new Dictionary<string, string> { ["d"] = cell }));
+        List<UnreadCells> told = [];
+
+        Table("2024-01-02", "02/01/2024", "", "unknown").ParseDateTime("d", "yyyy-MM-dd", unread: told.Add).GetColumn("d")
+            .Should().Equal("2024-01-02 00:00:00", "02/01/2024", "", "unknown");
+        Table("오전 9:00:00", "9:00", "").ParseKoreanTime("d", "t", unread: told.Add);
+        // A number no date has ended the run.
+        Table("44783", "10000000000", "-10000000000", "2958465.5", "x", "").ParseExcelDate("d", unread: told.Add).GetColumn("d")
+            .Should().Equal("2022-08-10", "10000000000", "-10000000000", "9999-12-31", "x", "");
+        Table("unknown", "2024-01-02", " ").ExtractDateFeatures("d", DateFeatures.Year, removeOriginal: true, unread: told.Add).GetColumn("d_Year")
+            .Should().Equal("", "2024", "");
+
+        told.Should().Equal(new UnreadCells("d", 2, "02/01/2024"), new UnreadCells("d", 1, "9:00"), new UnreadCells("d", 3, "10000000000"), new UnreadCells("d", 1, "unknown"));
+
+        Table("2024-01-02", "").ParseDateTime("d", "yyyy-MM-dd", unread: _ => Assert.Fail("every cell was read"));
+    }
+
+    [Fact]
     public void ParseExcelDate_ShouldConvertNumericDateToDateTime()
     {
         // Arrange - 44783 = 2022-08-10 in Excel

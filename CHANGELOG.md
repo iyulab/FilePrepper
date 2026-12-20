@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `DataPipeline.ParseDateTime`, `ParseKoreanTime`, `ParseExcelDate` and `ExtractDateFeatures` take `unread`, which is told how many cells of the column they could not
+  read, and the first one. What becomes of such cells is as before: they stay, or give empty ones.
+
 ### Changed
 
 - **Breaking: the z-score of a column of one value is 0** on every path. `normalize -m ZScore` wrote the column's mean in place of it, and `DataPipeline.Normalize`
@@ -55,6 +60,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   one that only later rows had - the year of a date, when the first date is not one - was gone. An aggregate of no groups keeps its columns too.
 - `DataPipeline.ConcatCsvAsync` joins files that have a `SourceFile` column of their own; the second was refused for a header that does not match.
 - `DataPipeline.ParseKoreanTime` leaves an empty cell for a time that does not exist (`오후 13:00:00`, `오전 9:61:00`), as for any other it cannot read; one ended the run. `오전 13:00:00` is such a time too; it was read as one in the afternoon.
+- `DataPipeline.ParseExcelDate` leaves a number no date has (`10000000000`) as it is; one ended the run.
 - **The pipeline `FilterRows` and `DropDuplicates` return has rows of its own.** It shared them, so filling or scaling a part of a table changed the table it came from.
 - **`stats --stats PercentRank` sorts a column once**, not once for every row: 20,000 rows took 35 seconds and take less than one.
 - `stats` gives the number itself as `Q1` and `Q3` of a column with one number; it gave 0.
