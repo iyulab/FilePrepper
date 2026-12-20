@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking: the z-score of a column of one value is 0** on every path. `normalize -m ZScore` wrote the column's mean in place of it, and `DataPipeline.Normalize`
+  with an output column refused the column.
+
+### Fixed
+
+- **A column of one value that a double does not hold exactly (`0.1` on every row) is seen as one value.** Its deviation came out as a rounding error
+  instead of zero, so `scale` with `Standardization`, the `ZScore` of `stats` and the pipeline wrote 1 (or -1) where 0 belongs.
+- **`normalize` keeps the differences of very small numbers.** A column whose range or deviation is under 1e-12 was taken for a column of one value, and every row got the
+  same number.
+
 ## [0.18.0] - 2026-12-20
 
 ### Added

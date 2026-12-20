@@ -769,14 +769,14 @@ public class DataPipeline
                 if (method == NormalizationMethod.MinMax)
                 {
                     var range = max - min;
-                    normalized = Math.Abs(range) < 1e-12
+                    normalized = range == 0
                         ? minValue
                         : ((value - min) / range) * (maxValue - minValue) + minValue;
                 }
                 else // ZScore
                 {
-                    normalized = Math.Abs(stdDev) < 1e-12
-                        ? mean
+                    normalized = stdDev == 0
+                        ? 0
                         : (value - mean) / stdDev;
                 }
 
@@ -1271,7 +1271,7 @@ public class DataPipeline
     /// <param name="outputColumn">Optional output column name (default: {column}_normalized)</param>
     /// <returns>New DataPipeline with normalized column added</returns>
     /// <exception cref="ArgumentException">Thrown when column doesn't exist</exception>
-    /// <exception cref="InvalidOperationException">Thrown when normalization cannot be performed (e.g., constant column)</exception>
+    /// <exception cref="InvalidOperationException">Thrown when the range (MinMax) or the interquartile range (Robust) is zero. A column of one value has the z-score 0</exception>
     public DataPipeline Normalize(
         string column,
         NormalizationMethod method,
@@ -1288,12 +1288,6 @@ public class DataPipeline
         var outCol = outputColumn ?? $"{column}_normalized";
 
         // Validate normalization feasibility
-        if (method == NormalizationMethod.ZScore && stats.Std == 0)
-        {
-            throw new InvalidOperationException(
-                $"Cannot apply Z-Score normalization: column '{column}' has zero standard deviation (constant values)");
-        }
-
         if (method == NormalizationMethod.MinMax && stats.Min == stats.Max)
         {
             throw new InvalidOperationException(
@@ -1319,7 +1313,7 @@ public class DataPipeline
             {
                 var normalized = method switch
                 {
-                    NormalizationMethod.ZScore => (value - stats.Mean) / stats.Std,
+                    NormalizationMethod.ZScore => stats.Std == 0 ? 0 : (value - stats.Mean) / stats.Std,
                     NormalizationMethod.MinMax => (value - stats.Min) / (stats.Max - stats.Min),
                     NormalizationMethod.Robust => (value - stats.Median) / stats.IQR,
                     _ => throw new NotImplementedException($"Normalization method {method} is not implemented")
@@ -1809,8 +1803,7 @@ public class DataPipeline
             var min = values.Min();
             var max = values.Max();
             var mean = values.Average();
-            var variance = values.Average(v => Math.Pow(v - mean, 2));
-            var stdDev = Math.Sqrt(variance);
+            var stdDev = MathUtils.CalculateStandardDeviation(values);
 
             stats[col] = (min, max, mean, stdDev);
         }

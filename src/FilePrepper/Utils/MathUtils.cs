@@ -22,7 +22,8 @@ public static class MathUtils
     public static double CalculateStandardDeviation(IEnumerable<double> values)
     {
         var enumerable = values as double[] ?? values.ToArray();
-        if (enumerable.Length == 0) return 0;
+        // One value has no deviation, whatever rounding puts between it and the mean.
+        if (enumerable.Length == 0 || enumerable.Min() == enumerable.Max()) return 0;
 
         double mean = CalculateMean(enumerable);
         double sumOfSquares = enumerable.Sum(x => Math.Pow(x - mean, 2));
