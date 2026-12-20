@@ -1644,33 +1644,11 @@ public class DataPipeline
             }
         }
 
-        // Process each row with rolling window
-        for (int i = 0; i < _rows.Count; i++)
+        var windows = targetColumns.Zip(newColumns, (column, output) => new RollingWindow(column, output, windowSize)).ToList();
+        foreach (var row in _rows)
         {
-            var row = _rows[i];
-
-            foreach (var col in targetColumns)
-            {
-                var windowStart = Math.Max(0, i - windowSize + 1);
-                var windowEnd = i + 1;
-
-                var values = _rows
-                    .Skip(windowStart)
-                    .Take(windowEnd - windowStart)
-                    .Select(r => r.TryGetValue(col, out var v) ? v : string.Empty)
-                    .Where(v => !string.IsNullOrWhiteSpace(v) && NumberText.TryParse(v, out _))
-                    .Select(NumberText.Parse)
-                    .ToList();
-
-                if (values.Any())
-                {
-                    row[$"{col}{outputSuffix}"] = NumberText.Format(CalculateAggregation(values, method));
-                }
-                else
-                {
-                    row[$"{col}{outputSuffix}"] = string.Empty;
-                }
-            }
+            foreach (var window in windows)
+                row[window.Output] = window.Next(row.GetValueOrDefault(window.Column), method);
         }
 
         return this;
