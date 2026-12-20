@@ -21,14 +21,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   compared. `--subset-only` is still taken, and refuses a run that names no column.
 - **Breaking: `data-sampling` refuses a `--size` like 2.7**, which is neither a share of the rows nor a number of them; it took 2. `--method Systematic` no longer asks for
   a size, which it never used.
-- **Breaking: `DataPipeline` refuses a new column whose name is taken**, as the commands do: `Rolling`, `ExtractDateFeatures`, `RenameColumn`, `Resample`, `Aggregate`, `Normalize` under
+- **Breaking: `DataPipeline` refuses a new column whose name is taken**, as the commands do: `Rolling`, `ExtractDateFeatures`, `RenameColumn`, `Resample`, `Aggregate`, `Unpivot`, `Normalize` under
   its default name, and the source and metadata columns of `ConcatCsvAsync`. They wrote over the column or made a second of its name, which cannot be read back.
+  The refusal is an `ArgumentException`.
 - **Breaking: `DataPipeline` refuses a column it does not have** in `RemoveColumns`, `RenameColumn`, `Normalize`, `FillMissing`, `ParseDateTime`, `ParseKoreanTime`, `ParseExcelDate`,
   `ExtractDateFeatures`, `Rolling` and `Resample`, as it did in the others. A mistyped name was passed over, or gave an empty column. A table made of no rows has no columns and takes any name.
 - `drop-duplicates`, `unpivot`, `explode`, `split-list`, `stats`, `window --type rolling` and `data-sampling` read a delimited file a row at a time instead of
   holding it: 1,000,000 rows of 7 columns (46 MB) took 0.7 to 2.1 GB and take 50 to 270 MB. `drop-duplicates` keeps the cells it compares, `stats` the numbers
   of its columns, `data-sampling` the rows it takes. The output replaces an existing file only when it is complete.
 - `stats` says once per column how many cells are not numbers, where it wrote a line for each.
+- **Breaking: `BaseTask<T>.RowWork` makes any number of rows of one**: its `Make` gives an `IEnumerable` of rows, for a task of yours that works row by row. One made
+  with a function that gives a row or null still works, by a second constructor; a lambda that only ever gives `null` fits both and must say which it is
+  (`row => (Dictionary<string, string>?)null`).
 - **Breaking:** `MathUtils.PercentRankIn` takes numbers that are already sorted, in place of `CalculatePercentRank`, which sorted them for every value.
 
 ### Fixed

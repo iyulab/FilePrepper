@@ -236,6 +236,7 @@ public class DataPipeline
     /// <param name="sourceColumnName">Name for source tracking column (default: "SourceFile")</param>
     /// <param name="encoding">File encoding name, or "auto" to auto-detect (default: "auto" — handles UTF-8/BOM/CP949/EUC-KR)</param>
     /// <returns>DataPipeline with concatenated data from all matching files</returns>
+    /// <exception cref="ArgumentException">The files have a column of the name of the source column.</exception>
     public static async Task<DataPipeline> ConcatCsvAsync(
         string pattern,
         string? directory = null,
@@ -262,6 +263,8 @@ public class DataPipeline
         var allRows = new List<Dictionary<string, string>>();
         List<string>? headers = null;
         List<string> dataHeaders = [];
+        // A name the caller chose that is taken: said as it is everywhere in the pipeline, not as a file that could not be read.
+        string? taken = null;
 
         foreach (var filePath in files)
         {
@@ -281,7 +284,9 @@ public class DataPipeline
                 if (headers == null)
                 {
                     string[] added = addSourceColumn ? [sourceColumnName] : [];
-                    HeaderNames.RefuseTaken(added, currentHeaders, "Give the source column another name.");
+                    taken = HeaderNames.Taken(added, currentHeaders, "Give the source column another name.");
+                    if (taken is not null)
+                        throw new ArgumentException(taken, nameof(sourceColumnName));
                     dataHeaders = currentHeaders;
                     headers = [.. currentHeaders, .. added];
                 }
@@ -317,7 +322,7 @@ public class DataPipeline
                     allRows.Add(row);
                 }
             }
-            catch (Exception ex) when (ex is not InvalidOperationException)
+            catch (Exception ex) when (ex is not InvalidOperationException && taken is null)
             {
                 throw new InvalidOperationException(
                     $"Error reading file '{fileName}': {ex.Message}", ex);
@@ -336,6 +341,7 @@ public class DataPipeline
     /// <param name="metadataOptions">Options for metadata extraction from filenames</param>
     /// <param name="encoding">File encoding name, or "auto" to auto-detect (default: "auto" — handles UTF-8/BOM/CP949/EUC-KR)</param>
     /// <returns>DataPipeline with concatenated data and extracted metadata columns</returns>
+    /// <exception cref="ArgumentException">The files have a column of the name of a metadata column.</exception>
     /// <example>
     /// // Extract date from sensor-2021.09.06.csv, sensor-2021.09.07.csv
     /// var data = await DataPipeline.ConcatCsvAsync(
@@ -367,6 +373,8 @@ public class DataPipeline
         var allRows = new List<Dictionary<string, string>>();
         List<string>? headers = null;
         List<string> dataHeaders = [];
+        // A name the caller chose that is taken: said as it is everywhere in the pipeline, not as a file that could not be read.
+        string? taken = null;
         var metadataHeaders = new List<string>();
 
         // Build metadata headers based on options
@@ -423,7 +431,9 @@ public class DataPipeline
 
                 if (headers == null)
                 {
-                    HeaderNames.RefuseTaken(metadataHeaders, currentHeaders, "Give the metadata columns other names.");
+                    taken = HeaderNames.Taken(metadataHeaders, currentHeaders, "Give the metadata columns other names.");
+                    if (taken is not null)
+                        throw new ArgumentException(taken, nameof(metadataOptions));
                     dataHeaders = currentHeaders;
                     headers = [.. currentHeaders, .. metadataHeaders];
                 }
@@ -456,7 +466,7 @@ public class DataPipeline
                     allRows.Add(row);
                 }
             }
-            catch (Exception ex) when (ex is not InvalidOperationException)
+            catch (Exception ex) when (ex is not InvalidOperationException && taken is null)
             {
                 throw new InvalidOperationException(
                     $"Error reading file '{fileName}': {ex.Message}", ex);

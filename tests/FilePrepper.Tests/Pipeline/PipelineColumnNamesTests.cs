@@ -88,9 +88,10 @@ public sealed class PipelineColumnNamesTests : IDisposable
         var table = await DataPipeline.ConcatCsvAsync("*.csv", _dir);
         Assert.Equal(["a", "b"], table.GetColumn("SourceFile"));
 
-        var refusal = await Assert.ThrowsAsync<InvalidOperationException>(() => DataPipeline.ConcatCsvAsync("*.csv", _dir, addSourceColumn: true));
+        // As every method of the pipeline refuses a taken name, not as a file that could not be read.
+        var refusal = await Assert.ThrowsAsync<ArgumentException>(() => DataPipeline.ConcatCsvAsync("*.csv", _dir, addSourceColumn: true));
         Assert.Contains("'SourceFile'", refusal.Message);
-        refusal = await Assert.ThrowsAsync<InvalidOperationException>(() => DataPipeline.ConcatCsvAsync("*.csv", _dir, true, new FilenameMetadataOptions()));
+        refusal = await Assert.ThrowsAsync<ArgumentException>(() => DataPipeline.ConcatCsvAsync("*.csv", _dir, true, new FilenameMetadataOptions()));
         Assert.Contains("'SourceFile'", refusal.Message);
     }
 }
