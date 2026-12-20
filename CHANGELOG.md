@@ -38,6 +38,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A sample of 0.29 of 100 rows is 29 rows**, not 28.
 - **`DataPipeline.Normalize(columns, NormalizationMethod.Robust)` is robust.** It wrote the z-score. It refuses a column whose interquartile range is zero, as `normalize` does.
 - `DataPipeline.Normalize` normalizes a column named twice once; the second time used the numbers of before the first.
+- **A pipeline keeps a column the first row has no value for.** `DataPipeline.FromData` and the `Normalize` that adds a column took the columns from the first row, so
+  one that only later rows had - the year of a date, when the first date is not one - was gone. An aggregate of no groups keeps its columns too.
 - **`stats --stats PercentRank` sorts a column once**, not once for every row: 20,000 rows took 35 seconds and take less than one.
 - `stats` gives the number itself as `Q1` and `Q3` of a column with one number; it gave 0.
 - `window` says a mistake of the caller in one line, as the other commands do; it wrote the stack as well.

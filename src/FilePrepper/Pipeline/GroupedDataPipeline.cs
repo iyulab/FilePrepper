@@ -134,7 +134,7 @@ public class GroupedDataPipeline
             resultRows.Add(resultRow);
         }
 
-        return DataPipeline.FromData(resultRows);
+        return new DataPipeline(resultRows, resultColumns);
     }
 
     // A group's rows are a sample of what the group stands for: its spread divides by n - 1.

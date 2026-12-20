@@ -19,7 +19,7 @@ public class DataPipeline
     private readonly List<Dictionary<string, string>> _rows;
     private readonly List<string> _columnNames;
 
-    private DataPipeline(IEnumerable<Dictionary<string, string>> rows, IEnumerable<string> columnNames)
+    internal DataPipeline(IEnumerable<Dictionary<string, string>> rows, IEnumerable<string> columnNames)
     {
         _rows = rows.ToList();
         _columnNames = columnNames.ToList();
@@ -60,7 +60,8 @@ public class DataPipeline
     }
 
     /// <summary>
-    /// Create pipeline from in-memory data
+    /// Create pipeline from in-memory data. The columns are those of all the rows, in the order they are met; a row without one has an empty
+    /// cell there. The pipeline changes the rows it is given in place.
     /// </summary>
     public static DataPipeline FromData(IEnumerable<Dictionary<string, string>> data)
     {
@@ -70,7 +71,14 @@ public class DataPipeline
             return new DataPipeline(Enumerable.Empty<Dictionary<string, string>>(), Enumerable.Empty<string>());
         }
 
-        var columns = dataList.First().Keys.ToList();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var columns = new List<string>();
+        foreach (var name in dataList.SelectMany(row => row.Keys))
+        {
+            if (seen.Add(name))
+                columns.Add(name);
+        }
+
         return new DataPipeline(dataList, columns);
     }
 
@@ -1342,7 +1350,7 @@ public class DataPipeline
             newRows.Add(newRow);
         }
 
-        return FromData(newRows);
+        return new DataPipeline(newRows, _columnNames.Contains(outCol) ? _columnNames : [.. _columnNames, outCol]);
     }
 
     /// <summary>
