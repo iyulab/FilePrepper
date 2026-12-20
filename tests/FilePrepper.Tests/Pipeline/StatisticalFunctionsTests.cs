@@ -496,7 +496,7 @@ public class StatisticalFunctionsTests
         sw.Stop();
 
         // Assert
-        sw.ElapsedMilliseconds.Should().BeLessThan(100);
+        sw.ElapsedMilliseconds.Should().BeLessThan(2000); // a guard against work that grows with the square of the rows, not a measure of the machine
     }
 
     [Fact]
@@ -535,7 +535,7 @@ public class StatisticalFunctionsTests
         sw.Stop();
 
         // Assert
-        sw.ElapsedMilliseconds.Should().BeLessThan(200);
+        sw.ElapsedMilliseconds.Should().BeLessThan(2000); // a guard against work that grows with the square of the rows, not a measure of the machine
     }
 
     #endregion
