@@ -961,7 +961,7 @@ public class DataPipeline
     }
 
     /// <summary>
-    /// Parse Korean time format (오전/오후 H:mm:ss) to DateTime
+    /// Parse Korean time format (오전/오후 H:mm:ss) to DateTime. A cell that is not such a time gives an empty one.
     /// </summary>
     /// <param name="columnName">Source column with Korean time string</param>
     /// <param name="targetColumnName">Target column for parsed DateTime</param>
@@ -985,16 +985,7 @@ public class DataPipeline
         {
             if (row.TryGetValue(columnName, out var timeStr) && !string.IsNullOrWhiteSpace(timeStr))
             {
-                try
-                {
-                    var dt = ParseKoreanTimeString(timeStr.Trim(), baseDt);
-                    row[targetColumnName] = DateText.Format(dt);
-                }
-                catch (FormatException)
-                {
-                    // Leave empty or keep original - depending on requirements
-                    row[targetColumnName] = string.Empty;
-                }
+                row[targetColumnName] = TryParseKoreanTime(timeStr.Trim(), baseDt, out var time) ? DateText.Format(time) : string.Empty;
             }
             else
             {
@@ -1005,62 +996,32 @@ public class DataPipeline
         return this;
     }
 
-    /// <summary>
-    /// Parse Korean time string to DateTime
-    /// </summary>
-    private static DateTime ParseKoreanTimeString(string timeStr, DateTime baseDate)
+    /// <summary>Reads <c>오전 9:01:18</c>: the half of the day, then hours, minutes and seconds.</summary>
+    private static bool TryParseKoreanTime(string text, DateTime day, out DateTime time)
     {
-        int hour, minute, second;
+        time = default;
+        var afternoon = text.StartsWith("오후", StringComparison.Ordinal);
+        if (!afternoon && !text.StartsWith("오전", StringComparison.Ordinal))
+            return false;
 
-        if (timeStr.StartsWith("오전", StringComparison.Ordinal))  // AM
+        var parts = text[2..].Split(':');
+        var numbers = new int[3];
+        if (parts.Length != 3)
+            return false;
+        for (var i = 0; i < 3; i++)
         {
-            var timePart = timeStr.Substring(2).Trim();  // "9:01:18"
-            var parts = timePart.Split(':');
-
-            if (parts.Length != 3)
-            {
-                throw new FormatException(
-                    $"Invalid Korean time format: '{timeStr}'. Expected format: '오전 H:mm:ss' or '오후 H:mm:ss'");
-            }
-
-            hour = int.Parse(parts[0]);
-            minute = int.Parse(parts[1]);
-            second = int.Parse(parts[2]);
-
-            // 12 AM = midnight (00:00)
-            if (hour == 12)
-            {
-                hour = 0;
-            }
-        }
-        else if (timeStr.StartsWith("오후", StringComparison.Ordinal))  // PM
-        {
-            var timePart = timeStr.Substring(2).Trim();  // "2:15:30"
-            var parts = timePart.Split(':');
-
-            if (parts.Length != 3)
-            {
-                throw new FormatException(
-                    $"Invalid Korean time format: '{timeStr}'. Expected format: '오전 H:mm:ss' or '오후 H:mm:ss'");
-            }
-
-            hour = int.Parse(parts[0]);
-            minute = int.Parse(parts[1]);
-            second = int.Parse(parts[2]);
-
-            // 12 PM = noon (12:00), other PM hours add 12
-            if (hour != 12)
-            {
-                hour += 12;
-            }
-        }
-        else
-        {
-            throw new FormatException(
-                $"Invalid Korean time format: '{timeStr}'. Must start with '오전' (AM) or '오후' (PM)");
+            if (!int.TryParse(parts[i], NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite, CultureInfo.InvariantCulture, out numbers[i]))
+                return false;
         }
 
-        return new DateTime(baseDate.Year, baseDate.Month, baseDate.Day, hour, minute, second);
+        // 12 in the morning is midnight, 12 in the afternoon is noon.
+        var (hour, minute, second) = (numbers[0], numbers[1], numbers[2]);
+        hour = (hour == 12 ? 0 : hour) + (afternoon ? 12 : 0);
+        if (hour > 23 || minute > 59 || second > 59)
+            return false;
+
+        time = day.Date.Add(new TimeSpan(hour, minute, second));
+        return true;
     }
 
     /// <summary>

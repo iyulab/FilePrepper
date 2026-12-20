@@ -486,6 +486,21 @@ public class DataPipelineTests
         dt.Hour.Should().Be(expectedHour);
     }
 
+    [Theory]
+    [InlineData("오후 13:00:00")]
+    [InlineData("오전 9:61:00")]
+    [InlineData("오전 99999999999:00:00")]
+    [InlineData("오전 -1:00:00")]
+    public void ParseKoreanTime_NoSuchTime_GivesAnEmptyCellLikeAnyOtherBadOne(string cell)
+    {
+        // One such cell ended the whole run.
+        var data = new List<Dictionary<string, string>> { new() { ["Time"] = cell }, new() { ["Time"] = "오후 1:02:03" } };
+
+        var times = DataPipeline.FromData(data).ParseKoreanTime("Time", "Parsed").GetColumn("Parsed");
+
+        times.Should().Equal("", "2000-01-01 13:02:03");
+    }
+
     [Fact]
     public void ParseKoreanTime_InvalidFormat_HandlesGracefully()
     {
