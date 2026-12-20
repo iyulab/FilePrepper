@@ -19,6 +19,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   output, though the option speaks of empty ones. `DataPipeline.Unpivot` did the same. To drop them, use `filter-rows` on the long table.
 - **Breaking: `drop-duplicates --columns` compares rows by those columns**, with or without `--subset-only`. Without it the columns were ignored and whole rows
   compared. `--subset-only` is still taken, and refuses a run that names no column.
+- **Breaking: `data-sampling` refuses a `--size` like 2.7**, which is neither a share of the rows nor a number of them; it took 2. `--method Systematic` no longer asks for
+  a size, which it never used.
 - `drop-duplicates`, `unpivot`, `explode`, `split-list`, `stats`, `window --type rolling` and `data-sampling` read a delimited file a row at a time instead of
   holding it: 1,000,000 rows of 7 columns (46 MB) took 0.7 to 2.1 GB and take 50 to 270 MB. `drop-duplicates` keeps the cells it compares, `stats` the numbers
   of its columns, `data-sampling` the rows it takes; the same seed takes the same rows. The output replaces an existing file only when it is complete.
@@ -31,6 +33,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   instead of zero, so `scale` with `Standardization`, the `ZScore` of `stats` and the pipeline wrote 1 (or -1) where 0 belongs.
 - **`normalize` keeps the differences of very small numbers.** A column whose range or deviation is under 1e-12 was taken for a column of one value, and every row got the
   same number.
+- **`data-sampling --method Stratified` takes as many rows as it was asked for.** Every group's share was rounded down by itself, so 10 rows of three groups of
+  a third came out as 9. The rows still missing go to the largest remainders. Other rows than before are taken for the same seed.
+- **A sample of 0.29 of 100 rows is 29 rows**, not 28.
 - **`stats --stats PercentRank` sorts a column once**, not once for every row: 20,000 rows took 35 seconds and take less than one.
 - `unpivot` writes the long columns also when every row is left out as empty; the output was headed as the input.
 

@@ -34,9 +34,36 @@ public class DataSamplingTask : BaseTask<DataSamplingOption>
 
     private int[] TakeFromEachGroup(List<List<int>> groups, Random random)
     {
-        var total = groups.Sum(group => group.Count);
-        var ratio = Options.IsSizeRatio ? Options.SampleSize : (double)CalculateSampleSize(total) / total;
-        return [.. groups.SelectMany(group => Draw(group, Math.Max(1, (int)(group.Count * ratio)), random))];
+        var shares = Shares([.. groups.Select(group => group.Count)], CalculateSampleSize(groups.Sum(group => group.Count)));
+        return [.. groups.SelectMany((group, i) => Draw(group, shares[i], random))];
+    }
+
+    /// <summary>
+    /// How many rows each group gives to a sample of <paramref name="size"/>: its share rounded down, the rows still missing going to the largest
+    /// remainders, and one at least, taken from the largest share. They add up to the size unless there are more groups than that.
+    /// </summary>
+    private static int[] Shares(int[] counts, int size)
+    {
+        var total = counts.Sum(count => (long)count);
+        var shares = counts.Select(count => (int)((long)count * size / total)).ToArray();
+        var missing = size - shares.Sum();
+        foreach (var i in Enumerable.Range(0, counts.Length).OrderByDescending(i => (long)counts[i] * size % total).Take(missing))
+            shares[i]++;
+
+        var largest = new PriorityQueue<int, int>(shares.Select((share, i) => (i, -share)));
+        for (var i = 0; i < shares.Length; i++)
+        {
+            if (shares[i] > 0)
+                continue;
+            shares[i] = 1;
+            if (largest.TryPeek(out var giver, out _) && shares[giver] > 1)
+            {
+                shares[giver]--;
+                largest.DequeueEnqueue(giver, -shares[giver]);
+            }
+        }
+
+        return shares;
     }
 
     private static int[] Draw(IEnumerable<int> from, int count, Random random) => [.. from.OrderBy(_ => random.NextDouble()).Take(count)];
@@ -44,7 +71,7 @@ public class DataSamplingTask : BaseTask<DataSamplingOption>
     private int CalculateSampleSize(int totalCount)
     {
         return Options.IsSizeRatio
-            ? Math.Max(1, (int)(totalCount * Options.SampleSize))
+            ? Math.Max(1, (int)(totalCount * (decimal)Options.SampleSize)) // as a double, 0.29 of 100 is 28.999999999999996
             : Math.Min(totalCount, (int)Options.SampleSize);
     }
 

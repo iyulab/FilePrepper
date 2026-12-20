@@ -395,13 +395,13 @@ fileprepper merge-asof --input <input> --output <output> --left-on <left-on> --r
 Sample data from the input file
 
 ```bash
-fileprepper data-sampling --input <input> --output <output> --method <method> --size <size> [options]
+fileprepper data-sampling --input <input> --output <output> --method <method> [options]
 ```
 
 | Option | Description |
 |--------|-------------|
 | `-m`, `--method` `<method>` | Sampling method (Random/Systematic/Stratified) (required) |
-| `-s`, `--size` `<size>` | Sample size (ratio 0-1 or absolute count) (required) |
+| `-s`, `--size` `<size>` | Sample size: a share of the rows below 1, or their number; not used by Systematic |
 | `--seed` `<seed>` | Random seed for reproducibility |
 | `--stratify` `<stratify>` | Column for stratified sampling |
 | `--interval` `<interval>` | Interval for systematic sampling |
