@@ -6,9 +6,9 @@ namespace FilePrepper.Tasks.CreateLagFeatures;
 public class CreateLagFeaturesOption : SingleInputOption
 {
     /// <summary>
-    /// Column to group by (e.g., Part Number, Entity ID)
+    /// Columns to group by (e.g., Part Number, Entity ID): together they say which series a row belongs to
     /// </summary>
-    public string GroupByColumn { get; set; } = string.Empty;
+    public List<string> GroupByColumns { get; set; } = [];
 
     /// <summary>
     /// Column representing time/sequence (for sorting within groups): ordered as numbers when every value is a number, as
@@ -46,9 +46,9 @@ public class CreateLagFeaturesOption : SingleInputOption
     {
         var errors = new List<string>();
 
-        if (string.IsNullOrWhiteSpace(GroupByColumn))
+        if (GroupByColumns is not { Count: > 0 } || GroupByColumns.Any(string.IsNullOrWhiteSpace))
         {
-            errors.Add("GroupByColumn is required");
+            errors.Add("At least one GroupByColumn is required, and none of them empty");
         }
 
         if (string.IsNullOrWhiteSpace(TimeColumn))

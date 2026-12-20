@@ -9,11 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`window --group-by` keeps the windows of one series apart from the next.** A rolling window at the start of a series covered the end of the one before it, and
+  resampling made one row of all the series in a window; both reported success. Rows keep their order; a resampled table has the group columns first.
+  `DataPipeline.Rolling` and `Resample` take `groupByColumns`.
+- **`window --type rolling --offset n` ends a window n rows before its row** (`offset` of `DataPipeline.Rolling`). With 1 the row itself is not in it, as a feature made of the column to predict needs.
+- `window --type rolling --time-column` refuses a row earlier than the one before it in its group. The option was ignored for a rolling window.
+- `create-lag-features --group-by` takes several columns, separated by commas.
 - `DataPipeline.ParseDateTime`, `ParseKoreanTime`, `ParseExcelDate` and `ExtractDateFeatures` take `unread`, which is told how many cells of the column they could not
   read, and the first one. What becomes of such cells is as before: they stay, or give empty ones.
 
 ### Changed
 
+- **Breaking: `CreateLagFeaturesOption.GroupByColumn` is `GroupByColumns`**, a list. On the command line a group column whose name has a comma in it is now two.
 - **Breaking: the z-score of a column of one value is 0** on every path. `normalize -m ZScore` wrote the column's mean in place of it, and `DataPipeline.Normalize`
   with an output column refused the column.
 - **Breaking: a new column is refused when its name is taken.** `one-hot-encoding`, `stats`, `window --type rolling`, `create-lag-features` and `unpivot` wrote

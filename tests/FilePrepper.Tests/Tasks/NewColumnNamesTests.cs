@@ -66,7 +66,7 @@ public sealed class NewColumnNamesTests : IDisposable
         {
             InputPath = input,
             OutputPath = output,
-            GroupByColumn = "g",
+            GroupByColumns = ["g"],
             TimeColumn = "t",
             LagColumns = ["v"],
             LagPeriods = [1],

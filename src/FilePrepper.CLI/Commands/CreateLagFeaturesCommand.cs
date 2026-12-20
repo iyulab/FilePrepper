@@ -13,7 +13,7 @@ public class CreateLagFeaturesCommand : BaseCommand
 {
     private readonly Option<string> _inputOption;
     private readonly Option<string> _outputOption;
-    private readonly Option<string> _groupByOption;
+    private readonly Option<string[]> _groupByOption;
     private readonly Option<string> _timeColumnOption;
     private readonly Option<string[]> _lagColumnsOption;
     private readonly Option<int[]> _lagPeriodsOption;
@@ -29,7 +29,7 @@ public class CreateLagFeaturesCommand : BaseCommand
 
         _outputOption = new Option<string>("--output", new[] { "-o" }) { Description = "Output file path", Required = true };
 
-        _groupByOption = new Option<string>("--group-by", new[] { "-g" }) { Description = "Column to group by (e.g., Part Number, Entity ID)", Required = true };
+        _groupByOption = new Option<string[]>("--group-by", new[] { "-g" }) { Description = "Columns to group by, comma-separated (e.g., Part Number, Entity ID)", CustomParser = result => ListOption.Split(result), Required = true };
 
         _timeColumnOption = new Option<string>("--time-column", new[] { "-t" }) { Description = "Column representing time/sequence for sorting within groups (numbers if all values are numbers, dates if all are dates, else text); not in the output unless it is also a keep column", Required = true };
 
@@ -95,7 +95,7 @@ public class CreateLagFeaturesCommand : BaseCommand
     }
 
     private async Task<int> ExecuteAsync(
-        string inputPath, string outputPath, string groupBy, string timeColumn,
+        string inputPath, string outputPath, string[] groupBy, string timeColumn,
         string[] lagColumns, int[] lagPeriods, string? targetColumn,
         bool dropNulls, string[]? keepColumns,
         bool hasHeader, bool ignoreErrors, bool verbose, string encoding, int skipRows)
@@ -122,7 +122,7 @@ public class CreateLagFeaturesCommand : BaseCommand
             {
                 InputPath = inputPath,
                 OutputPath = outputPath,
-                GroupByColumn = groupBy,
+                GroupByColumns = [.. groupBy],
                 TimeColumn = timeColumn,
                 LagColumns = lagColumns.ToList(),
                 LagPeriods = lagPeriods.ToList(),
@@ -162,7 +162,7 @@ public class CreateLagFeaturesCommand : BaseCommand
                                     [bold]Summary:[/]
                                     • Input: {Markup.Escape(inputPath)}
                                     • Output: {Markup.Escape(outputPath)}
-                                    • Group by: {Markup.Escape(groupBy)}
+                                    • Group by: {Markup.Escape(string.Join(", ", groupBy))}
                                     • Time column: {Markup.Escape(timeColumn)}
                                     • Lag columns: {lagColumns.Length}
                                     • Lag periods: {string.Join(", ", lagPeriods)}

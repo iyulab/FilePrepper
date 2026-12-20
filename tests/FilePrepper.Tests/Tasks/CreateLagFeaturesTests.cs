@@ -21,7 +21,7 @@ public class CreateLagFeaturesTests : TaskBaseTest<CreateLagFeaturesTask>
         {
             InputPath = _testInputPath,
             OutputPath = _testOutputPath,
-            GroupByColumn = "g",
+            GroupByColumns = ["g"],
             TimeColumn = "t",
             LagColumns = ["v"],
             LagPeriods = [.. periods],
@@ -149,7 +149,7 @@ public class CreateLagFeaturesTests : TaskBaseTest<CreateLagFeaturesTask>
         {
             InputPath = _testInputPath,
             OutputPath = _testOutputPath,
-            GroupByColumn = "g",
+            GroupByColumns = ["g"],
             TimeColumn = "t",
             LagColumns = ["v", "w"],
             LagPeriods = [1, 2],
@@ -173,12 +173,33 @@ public class CreateLagFeaturesTests : TaskBaseTest<CreateLagFeaturesTask>
         {
             InputPath = _testInputPath,
             OutputPath = _testInputPath,
-            GroupByColumn = "g",
+            GroupByColumns = ["g"],
             TimeColumn = "t",
             LagColumns = ["v"],
             LagPeriods = [1],
         })));
 
         Assert.Equal(["g,v_lag1", "A,10"], File.ReadAllLines(_testInputPath));
+    }
+
+    [Fact]
+    public void Several_group_columns_tell_the_series_apart_together()
+    {
+        WriteTestFileLines("store,item,t,v", "A,p,1,10", "A,q,1,1", "A,p,2,20", "A,q,2,2", "B,p,1,100");
+        var option = new CreateLagFeaturesOption
+        {
+            InputPath = _testInputPath,
+            OutputPath = _testOutputPath,
+            GroupByColumns = ["store", "item"],
+            TimeColumn = "t",
+            LagColumns = ["v"],
+            LagPeriods = [1],
+            DropNullRows = false,
+            KeepColumns = ["t"]
+        };
+
+        Assert.True(new CreateLagFeaturesTask(_mockLogger.Object).Execute(new TaskContext(option)));
+
+        Assert.Equal(["store,item,t,v_lag1", "A,p,1,", "A,p,2,10", "A,q,1,", "A,q,2,1", "B,p,1,"], ReadOutputFileLines());
     }
 }

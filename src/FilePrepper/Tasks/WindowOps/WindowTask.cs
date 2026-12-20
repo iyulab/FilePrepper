@@ -13,9 +13,9 @@ public class WindowTask : BaseTask<WindowOption>
     protected override bool TakesColumnPatterns => true;
 
     protected override IEnumerable<string> GetRequiredColumns() =>
-        Options.Type == WindowType.Resample && !string.IsNullOrEmpty(Options.TimeColumn)
-            ? [.. Options.TargetColumns ?? [], Options.TimeColumn]
-            : Options.TargetColumns ?? [];
+        string.IsNullOrEmpty(Options.TimeColumn)
+            ? [.. Options.TargetColumns ?? [], .. Options.GroupByColumns]
+            : [.. Options.TargetColumns ?? [], .. Options.GroupByColumns, Options.TimeColumn];
 
     /// <summary>A rolling window needs the rows it covers; a resampled one is of rows that may be anywhere in the file.</summary>
     protected override bool WorksRowByRow => Options.Type == WindowType.Rolling;
@@ -27,14 +27,18 @@ public class WindowTask : BaseTask<WindowOption>
         _logger.LogInformation("  Output suffix: {Suffix}", Options.OutputSuffix);
 
         var windows = ColumnsNamed(Options.TargetColumns)
-            .Select(column => new RollingWindow(column, column + Options.OutputSuffix, Options.WindowSize)).ToList();
+            .Select(column => new RollingWindow(column, column + Options.OutputSuffix, Options.WindowSize, Options.Offset)).ToList();
         HeaderNames.RefuseTaken(windows.Select(window => window.Output), headers, "Give another suffix.");
+        var lastTimes = new Dictionary<string, (string Text, double? Number, DateTime Date)>(StringComparer.Ordinal);
         var read = 0L;
         return new RowWork([.. headers, .. windows.Select(window => window.Output)], row =>
         {
             read++;
+            var group = RowKey.Of(Options.GroupByColumns.Select(column => row.GetValueOrDefault(column, string.Empty)));
+            if (!string.IsNullOrEmpty(Options.TimeColumn))
+                RefuseGoingBack(lastTimes, group, row.GetValueOrDefault(Options.TimeColumn, string.Empty), read);
             foreach (var window in windows)
-                row[window.Output] = window.Next(row.GetValueOrDefault(window.Column), Options.Method);
+                row[window.Output] = window.Next(group, row.GetValueOrDefault(window.Column), Options.Method);
             return row;
         }, () =>
         {
@@ -42,6 +46,26 @@ public class WindowTask : BaseTask<WindowOption>
                 WarnOfNoNumbers(window.Column, window.Output);
             _logger.LogInformation("✓ Processed {InputCount} rows", read);
         });
+    }
+
+    /// <summary>A window of the rows before a row is of the past only when the rows stand in the order of time.</summary>
+    private void RefuseGoingBack(Dictionary<string, (string Text, double? Number, DateTime Date)> lastTimes, string group, string text, long row)
+    {
+        var date = default(DateTime);
+        double? number = NumberText.TryParse(text, out var read) ? read : null;
+        if (number is null && !DateText.TryParse(text, out date))
+            throw new InvalidOperationException($"Data row {row} has no readable time in column '{Options.TimeColumn}' ('{text}'), so the order of the rows cannot be checked.");
+        if (lastTimes.TryGetValue(group, out var last))
+        {
+            if (last.Number is null != number is null)
+                throw new InvalidOperationException($"Column '{Options.TimeColumn}' holds both numbers and dates ('{last.Text}', then '{text}' in data row {row}), so the order of the rows cannot be checked.");
+            if (number is { } now ? now < last.Number : date < last.Date)
+                throw new InvalidOperationException(
+                    $"Data row {row} ('{text}') is earlier than the row before it{(Options.GroupByColumns.Length > 0 ? " in its group" : "")} ('{last.Text}'). A rolling window reads the rows in the file's order: "
+                    + $"sort the file by '{Options.TimeColumn}'{(Options.GroupByColumns.Length > 0 ? "" : ", or name the columns that tell its series apart (--group-by)")}.");
+        }
+
+        lastTimes[group] = (text, number, date);
     }
 
     private void WarnOfNoNumbers(string column, string output) => _logger.LogWarning(
@@ -134,7 +158,8 @@ public class WindowTask : BaseTask<WindowOption>
             Options.TimeColumn!,
             Options.Window!,
             Options.Method,
-            [.. ColumnsNamed(Options.TargetColumns)]
+            [.. ColumnsNamed(Options.TargetColumns)],
+            Options.GroupByColumns
         );
     }
 }

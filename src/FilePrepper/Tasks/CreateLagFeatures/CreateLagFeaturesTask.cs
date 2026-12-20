@@ -12,7 +12,7 @@ namespace FilePrepper.Tasks.CreateLagFeatures;
 /// read as numbers when every value is a number, as dates when every value is a date, and as text (ordinal) otherwise;
 /// rows with the same time stay in file order. A blank time sorts first.
 /// </para>
-/// <para>The output has the group column, the <c>KeepColumns</c>, the lag columns and the target column; the time column is in it only if it is a keep column.</para>
+/// <para>The output has the group columns, the <c>KeepColumns</c>, the lag columns and the target column; the time column is in it only if it is a keep column.</para>
 /// </remarks>
 public class CreateLagFeaturesTask : BaseTask<CreateLagFeaturesOption>
 {
@@ -25,10 +25,10 @@ public class CreateLagFeaturesTask : BaseTask<CreateLagFeaturesOption>
     /// </summary>
     private sealed record OutputColumn(string Name, string Source, int Lag);
 
-    /// <summary>The group column, the columns kept, one column per lag and the target.</summary>
+    /// <summary>The group columns, the columns kept, one column per lag and the target.</summary>
     private List<OutputColumn> OutputColumns()
     {
-        List<OutputColumn> columns = [AsItIs(Options.GroupByColumn), .. Options.KeepColumns.Select(AsItIs)];
+        List<OutputColumn> columns = [.. Options.GroupByColumns.Select(AsItIs), .. Options.KeepColumns.Select(AsItIs)];
         columns.AddRange(Options.LagColumns.SelectMany(column => Options.LagPeriods.Select(period => new OutputColumn($"{column}_lag{period}", column, period))));
         if (!string.IsNullOrWhiteSpace(Options.TargetColumn))
             columns.Add(AsItIs(Options.TargetColumn));
@@ -56,29 +56,32 @@ public class CreateLagFeaturesTask : BaseTask<CreateLagFeaturesOption>
     {
         List<string> held = [.. columns.Select(column => column.Source).Append(Options.TimeColumn).Distinct(StringComparer.Ordinal)];
         var positions = held.Select(name => headers.ToList().IndexOf(name)).ToArray();
-        var (group, time) = (held.IndexOf(Options.GroupByColumn), held.IndexOf(Options.TimeColumn));
+        var group = Options.GroupByColumns.Select(column => held.IndexOf(column)).ToArray();
+        var time = held.IndexOf(Options.TimeColumn);
         var plan = columns.Select(column => (At: held.IndexOf(column.Source), column.Lag)).ToArray();
 
         var cells = new List<string[]>();
         var groups = new List<List<int>>();
-        var groupOf = new Dictionary<string, (string Key, List<int> Rows)>(StringComparer.Ordinal);
+        var groupOf = new Dictionary<string, (string[] Cells, List<int> Rows)>(StringComparer.Ordinal);
         foreach (var row in rows)
         {
             var kept = Array.ConvertAll(positions, position => row[position]);
-            if (!groupOf.TryGetValue(kept[group], out var own))
+            var key = RowKey.Of(group.Select(at => kept[at]));
+            if (!groupOf.TryGetValue(key, out var own))
             {
-                own = (kept[group], []);
-                groupOf.Add(own.Key, own);
+                own = (kept, []);
+                groupOf.Add(key, own);
                 groups.Add(own.Rows);
             }
 
-            kept[group] = own.Key; // one string for the group, not one for each of its rows
+            foreach (var at in group)
+                kept[at] = own.Cells[at]; // one string for the group, not one for each of its rows
             own.Rows.Add(cells.Count);
             cells.Add(kept);
         }
 
-        _logger.LogInformation("Creating lag features for {Count} records in {GroupCount} groups by column '{Column}'",
-            cells.Count, groups.Count, Options.GroupByColumn);
+        _logger.LogInformation("Creating lag features for {Count} records in {GroupCount} groups by {Columns}",
+            cells.Count, groups.Count, string.Join(", ", Options.GroupByColumns));
 
         var inTimeOrder = ChooseTimeOrder(cells, time);
         var (made, repeatedTimes) = (0, 0);
@@ -167,10 +170,8 @@ public class CreateLagFeaturesTask : BaseTask<CreateLagFeaturesOption>
         // Validate that required columns exist in the data
         var headers = GetFileHeaders(context.InputPath);
 
-        if (!headers.Contains(Options.GroupByColumn))
-        {
-            errors.Add($"GroupByColumn '{Options.GroupByColumn}' not found in input file");
-        }
+        foreach (var column in Options.GroupByColumns.Where(column => !headers.Contains(column)))
+            errors.Add($"GroupByColumn '{column}' not found in input file");
 
         if (!headers.Contains(Options.TimeColumn))
         {
@@ -198,7 +199,7 @@ public class CreateLagFeaturesTask : BaseTask<CreateLagFeaturesOption>
         {
             HeaderNames.RefuseTaken(
                 Options.LagColumns.Distinct(StringComparer.Ordinal).SelectMany(column => Options.LagPeriods.Distinct().Select(period => $"{column}_lag{period}")),
-                [Options.GroupByColumn, .. Options.KeepColumns, Options.TargetColumn ?? string.Empty],
+                [.. Options.GroupByColumns, .. Options.KeepColumns, Options.TargetColumn ?? string.Empty],
                 "Rename the column that is in the way first, or do not keep it.");
         }
 

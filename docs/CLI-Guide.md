@@ -519,7 +519,7 @@ fileprepper create-lag-features --input <input> --output <output> --group-by <gr
 
 | Option | Description |
 |--------|-------------|
-| `-g`, `--group-by` `<group-by>` | Column to group by (e.g., Part Number, Entity ID) (required) |
+| `-g`, `--group-by` `<group-by>` | Columns to group by, comma-separated (e.g., Part Number, Entity ID) (required) |
 | `-t`, `--time-column` `<time-column>` | Column representing time/sequence for sorting within groups (numbers if all values are numbers, dates if all are dates, else text); not in the output unless it is also a keep column (required) |
 | `-l`, `--lag-columns` `<lag-columns>` | Comma-separated list of columns to create lag features from (required) |
 | `-p`, `--lag-periods` `<lag-periods>` | Comma-separated list of lag periods in rows, not time units (e.g., 1,2,3) (required) |
@@ -540,10 +540,19 @@ fileprepper window --input <input> --output <output> --type <type> --columns <co
 | `-t`, `--type` `<type>` | Window type: resample (time-based) or rolling (row-based) (required) |
 | `-m`, `--method` `<method>` | Aggregation method: mean, min, max, sum, count, std, var, median, first, last [default: mean] |
 | `-c`, `--columns` `<columns>` | Target columns to aggregate (comma-separated) (required) |
-| `-tc`, `--time-column` `<time-column>` | Time column for resample (required for resample type) |
+| `-tc`, `--time-column` `<time-column>` | Time column (required for resample). For rolling it is optional: a row earlier than the one before it in its group is then refused |
 | `-w`, `--window` `<window>` | Window size for resample: a whole number and an upper-case unit, e.g., '5T' (5 minutes), '1H' (1 hour), '1D' (1 day) |
 | `-ws`, `--window-size` `<window-size>` | Window size in rows for rolling aggregation [default: 3] |
 | `-s`, `--suffix` `<suffix>` | Suffix for rolling aggregation output columns [default: _rolling] |
+| `--offset` `<offset>` | For rolling: how many rows before its row a window ends. 0 includes the row itself, 1 leaves it out (for a feature made of the column to predict) [default: 0] |
+| `-g`, `--group-by` `<group-by>` | Columns that tell the series of the table apart (comma-separated): a window covers rows of its own group only |
+
+A rolling window reads the rows in the file's order. In a table of several series name the columns that tell them apart, or a window at the start of one
+covers the end of another. The mean of the three rows before each, within its store and item, and refused if the days are out of order:
+
+```bash
+fileprepper window -i sales.csv -o out.csv -t rolling -m mean -c sales -ws 3 --offset 1 -g store,item -tc day
+```
 
 ## Advanced Usage
 

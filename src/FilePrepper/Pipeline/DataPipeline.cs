@@ -1584,9 +1584,14 @@ public class DataPipeline
     /// <param name="window">Window size (e.g., "5T" = 5 minutes, "1H" = 1 hour, "1D" = 1 day)</param>
     /// <param name="method">Aggregation method (Mean, Min, Max, Sum, Count, Std)</param>
     /// <param name="targetColumns">Columns to aggregate (numeric columns only)</param>
+    /// <param name="groupByColumns">The columns that say which series a row belongs to: each has its own windows, and they come first in the result. None for one series</param>
     /// <returns>New DataPipeline with aggregated rows</returns>
-    public DataPipeline Resample(string timeColumn, string window, AggregationMethod method, string[] targetColumns)
+    public DataPipeline Resample(string timeColumn, string window, AggregationMethod method, string[] targetColumns, string[]? groupByColumns = null)
     {
+        groupByColumns = [.. (groupByColumns ?? []).Distinct(StringComparer.Ordinal)];
+        RefuseMissing(groupByColumns, nameof(groupByColumns));
+        if (groupByColumns.FirstOrDefault(column => column == timeColumn || targetColumns.Contains(column)) is { } twice)
+            throw new ArgumentException($"'{twice}' tells the series apart and cannot be the time or aggregated as well.", nameof(groupByColumns));
         targetColumns = [.. targetColumns.Distinct(StringComparer.Ordinal)];
         RefuseMissing([timeColumn], nameof(timeColumn));
         RefuseMissing(targetColumns, nameof(targetColumns));
@@ -1599,8 +1604,9 @@ public class DataPipeline
             throw new ArgumentException(windowError, nameof(window));
         }
 
-        // Group rows by time windows
-        var timeGroups = new Dictionary<DateTime, List<Dictionary<string, string>>>();
+        // Group rows by series, in the order they first appear, and time window
+        var seriesOf = new Dictionary<string, int>(StringComparer.Ordinal);
+        var timeGroups = new Dictionary<(int Series, DateTime Start), List<Dictionary<string, string>>>();
 
         foreach (var row in _rows)
         {
@@ -1613,23 +1619,23 @@ public class DataPipeline
             var ticks = dt.Ticks / windowSpan.Ticks;
             var windowStart = new DateTime(ticks * windowSpan.Ticks);
 
-            if (!timeGroups.ContainsKey(windowStart))
-            {
-                timeGroups[windowStart] = new List<Dictionary<string, string>>();
-            }
+            var key = RowKey.Of(groupByColumns.Select(column => row.GetValueOrDefault(column, string.Empty)));
+            if (!seriesOf.TryGetValue(key, out var series))
+                seriesOf.Add(key, series = seriesOf.Count);
 
-            timeGroups[windowStart].Add(row);
+            if (!timeGroups.TryGetValue((series, windowStart), out var members))
+                timeGroups.Add((series, windowStart), members = []);
+
+            members.Add(row);
         }
 
         // Aggregate each group
         var aggregatedRows = new List<Dictionary<string, string>>();
 
-        foreach (var (windowStart, groupRows) in timeGroups.OrderBy(kvp => kvp.Key))
+        foreach (var ((_, windowStart), groupRows) in timeGroups.OrderBy(kvp => kvp.Key))
         {
-            var aggregatedRow = new Dictionary<string, string>
-            {
-                [timeColumn] = DateText.Format(windowStart)
-            };
+            var aggregatedRow = groupByColumns.ToDictionary(column => column, column => groupRows[0].GetValueOrDefault(column, string.Empty));
+            aggregatedRow[timeColumn] = DateText.Format(windowStart);
 
             foreach (var col in targetColumns)
             {
@@ -1648,28 +1654,31 @@ public class DataPipeline
             aggregatedRows.Add(aggregatedRow);
         }
 
-        // Create new column names (time column + target columns)
-        var newColumnNames = new List<string> { timeColumn };
-        newColumnNames.AddRange(targetColumns);
-
-        return new DataPipeline(aggregatedRows, newColumnNames);
+        return new DataPipeline(aggregatedRows, [.. groupByColumns, timeColumn, .. targetColumns]);
     }
 
     /// <summary>
-    /// Apply rolling window aggregation over rows
+    /// Apply rolling window aggregation over rows, in the order they stand
     /// </summary>
     /// <param name="windowSize">Number of rows in the rolling window</param>
     /// <param name="method">Aggregation method (Mean, Min, Max, Sum, Count, Std)</param>
     /// <param name="targetColumns">Columns to aggregate (numeric columns only)</param>
     /// <param name="outputSuffix">Suffix to add to output column names (default: "_rolling")</param>
+    /// <param name="groupByColumns">The columns that say which series a row belongs to: a window covers rows of its own only. None for one series</param>
+    /// <param name="offset">How many rows before its row a window ends: 0 has the row itself in it, 1 leaves it out</param>
     /// <returns>DataPipeline with new rolling aggregation columns added</returns>
     /// <exception cref="ArgumentException">The window is empty, or the table has a column of the name of a new one.</exception>
-    public DataPipeline Rolling(int windowSize, AggregationMethod method, string[] targetColumns, string? outputSuffix = "_rolling")
+    public DataPipeline Rolling(int windowSize, AggregationMethod method, string[] targetColumns, string? outputSuffix = "_rolling",
+        string[]? groupByColumns = null, int offset = 0)
     {
         if (windowSize < 1)
         {
             throw new ArgumentException("Window size must be at least 1.", nameof(windowSize));
         }
+
+        ArgumentOutOfRangeException.ThrowIfNegative(offset);
+        groupByColumns ??= [];
+        RefuseMissing(groupByColumns, nameof(groupByColumns));
 
         outputSuffix ??= "_rolling";
 
@@ -1679,11 +1688,12 @@ public class DataPipeline
         RefuseTaken(newColumns, "Give another suffix.", nameof(outputSuffix));
         _columnNames.AddRange(newColumns);
 
-        var windows = targetColumns.Zip(newColumns, (column, output) => new RollingWindow(column, output, windowSize)).ToList();
+        var windows = targetColumns.Zip(newColumns, (column, output) => new RollingWindow(column, output, windowSize, offset)).ToList();
         foreach (var row in _rows)
         {
+            var group = RowKey.Of(groupByColumns.Select(column => row.GetValueOrDefault(column, string.Empty)));
             foreach (var window in windows)
-                row[window.Output] = window.Next(row.GetValueOrDefault(window.Column), method);
+                row[window.Output] = window.Next(group, row.GetValueOrDefault(window.Column), method);
         }
 
         return this;
