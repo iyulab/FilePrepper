@@ -684,10 +684,10 @@ public class DataPipeline
     /// <summary>
     /// Filter rows by predicate
     /// </summary>
+    /// <returns>New DataPipeline with rows of its own: changing it leaves this one as it is</returns>
     public DataPipeline FilterRows(Func<Dictionary<string, string>, bool> predicate)
     {
-        var filteredRows = _rows.Where(predicate).ToList();
-        return new DataPipeline(filteredRows, _columnNames);
+        return new DataPipeline(CopiesOf(_rows.Where(predicate)), _columnNames);
     }
 
     /// <summary>
@@ -758,7 +758,7 @@ public class DataPipeline
             processedRows.Reverse();
         }
 
-        return new DataPipeline(processedRows, _columnNames);
+        return new DataPipeline(CopiesOf(processedRows), _columnNames);
     }
 
     /// <summary>
@@ -1760,6 +1760,10 @@ public class DataPipeline
     #endregion
 
     #region Helper Methods
+
+    // Most steps change the rows in place, so a pipeline made beside this one needs rows of its own.
+    private static IEnumerable<Dictionary<string, string>> CopiesOf(IEnumerable<Dictionary<string, string>> rows) =>
+        rows.Select(row => new Dictionary<string, string>(row));
 
     /// <summary>Throws when the table does not have one of <paramref name="columns"/>. A table made of no rows has no columns to be known by.</summary>
     private void RefuseMissing(IEnumerable<string> columns, string parameter)

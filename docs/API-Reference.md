@@ -47,7 +47,7 @@ Task<DataPipeline> FromXmlAsync(string path, string rowElement = "row")
 DataPipeline FromData(IEnumerable<Dictionary<string, string>> data)
 ```
 
-**Transformation Methods** (all return `this` for chaining):
+**Transformation Methods** (all can be chained; `FilterRows`, `DropDuplicates`, `Join`, `GroupBy`, `Resample` and the `Normalize` that adds a column return a new pipeline with rows of its own, the others change this one):
 ```csharp
 DataPipeline AddColumn(string columnName, Func<Dictionary<string, string>, string> valueSelector)
 DataPipeline RemoveColumns(string[] columnNames)
