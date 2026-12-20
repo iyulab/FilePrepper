@@ -1302,6 +1302,8 @@ public class DataPipeline
         if (method == NormalizationMethod.Robust)
             SpreadOf(column);
 
+        var zScore = ScaleOf(column, NormalizationMethod.ZScore, 0, 1);
+
         // Create normalized rows
         var newRows = new List<Dictionary<string, string>>();
 
@@ -1315,7 +1317,7 @@ public class DataPipeline
             {
                 var normalized = method switch
                 {
-                    NormalizationMethod.ZScore => stats.Std == 0 ? 0 : (value - stats.Mean) / stats.Std,
+                    NormalizationMethod.ZScore => zScore(value),
                     NormalizationMethod.MinMax => (value - stats.Min) / (stats.Max - stats.Min),
                     NormalizationMethod.Robust => (value - stats.Median) / stats.IQR,
                     _ => throw new NotImplementedException($"Normalization method {method} is not implemented")
