@@ -37,15 +37,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   instead of zero, so `scale` with `Standardization`, the `ZScore` of `stats` and the pipeline wrote 1 (or -1) where 0 belongs.
 - **`normalize` keeps the differences of very small numbers.** A column whose range or deviation is under 1e-12 was taken for a column of one value, and every row got the
   same number.
-- **`data-sampling --method Stratified` takes as many rows as it was asked for.** Every group's share was rounded down by itself, so 10 rows of three groups of
+- **Breaking: `data-sampling --method Stratified` takes as many rows as it was asked for.** Every group's share was rounded down by itself, so 10 rows of three groups of
   a third came out as 9. The rows still missing go to the largest remainders. Other rows than before are taken for the same seed.
 - **A sample of 0.29 of 100 rows is 29 rows**, not 28.
-- **`DataPipeline.Normalize(columns, NormalizationMethod.Robust)` is robust.** It wrote the z-score. It refuses a column whose interquartile range is zero, as `normalize` does.
+- **Breaking: `DataPipeline.Normalize(columns, NormalizationMethod.Robust)` is robust.** It wrote the z-score, so a model trained on its output must be trained again. It refuses a column whose interquartile range is zero, as `normalize` does.
 - `DataPipeline.Normalize` normalizes a column named twice once; the second time used the numbers of before the first.
-- **A pipeline keeps a column the first row has no value for.** `DataPipeline.FromData` and the `Normalize` that adds a column took the columns from the first row, so
+- **Breaking: a pipeline keeps a column the first row has no value for.** `DataPipeline.FromData` and the `Normalize` that adds a column took the columns from the first row, so
   one that only later rows had - the year of a date, when the first date is not one - was gone. An aggregate of no groups keeps its columns too.
 - `DataPipeline.ConcatCsvAsync` joins files that have a `SourceFile` column of their own; the second was refused for a header that does not match.
-- `DataPipeline.ParseKoreanTime` leaves an empty cell for a time that does not exist (`오후 13:00:00`, `오전 9:61:00`), as for any other it cannot read; one ended the run.
+- `DataPipeline.ParseKoreanTime` leaves an empty cell for a time that does not exist (`오후 13:00:00`, `오전 9:61:00`), as for any other it cannot read; one ended the run. `오전 13:00:00` is such a time too; it was read as one in the afternoon.
 - **The pipeline `FilterRows` and `DropDuplicates` return has rows of its own.** It shared them, so filling or scaling a part of a table changed the table it came from.
 - **`stats --stats PercentRank` sorts a column once**, not once for every row: 20,000 rows took 35 seconds and take less than one.
 - `stats` gives the number itself as `Q1` and `Q3` of a column with one number; it gave 0.

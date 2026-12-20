@@ -488,6 +488,7 @@ public class DataPipelineTests
 
     [Theory]
     [InlineData("오후 13:00:00")]
+    [InlineData("오전 13:00:00")]
     [InlineData("오전 9:61:00")]
     [InlineData("오전 99999999999:00:00")]
     [InlineData("오전 -1:00:00")]

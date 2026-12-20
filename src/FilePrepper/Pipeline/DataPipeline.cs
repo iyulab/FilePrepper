@@ -1014,11 +1014,12 @@ public class DataPipeline
                 return false;
         }
 
-        // 12 in the morning is midnight, 12 in the afternoon is noon.
+        // A half day has no 13 o'clock, in the morning as little as in the afternoon.
         var (hour, minute, second) = (numbers[0], numbers[1], numbers[2]);
-        hour = (hour == 12 ? 0 : hour) + (afternoon ? 12 : 0);
-        if (hour > 23 || minute > 59 || second > 59)
+        if (hour > 12 || minute > 59 || second > 59)
             return false;
+        // 12 in the morning is midnight, 12 in the afternoon is noon.
+        hour = (hour == 12 ? 0 : hour) + (afternoon ? 12 : 0);
 
         time = day.Date.Add(new TimeSpan(hour, minute, second));
         return true;
