@@ -39,7 +39,9 @@ public class BasicStatisticsTask : BaseTask<BasicStatisticsOption>
                 .Select(statistic => (Name: $"{column.Name}{Options.Suffix}_{statistic}", Of: column.HasNumbers ? column.Describe(statistic) : _ => 0))
                 .ToList()))
             .ToList();
-        return new RowWork([.. headers.Union(described.SelectMany(column => column.Made.Select(made => made.Name)), StringComparer.Ordinal)], row =>
+        var names = described.SelectMany(column => column.Made.Select(made => made.Name)).ToList();
+        HeaderNames.RefuseTaken(names, headers, "Give another suffix.");
+        return new RowWork([.. headers, .. names], row =>
         {
             foreach (var (column, made) in described)
             {

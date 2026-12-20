@@ -1,3 +1,5 @@
+using FilePrepper.Utils;
+
 namespace FilePrepper.Tasks.CreateLagFeatures;
 
 /// <summary>
@@ -207,10 +209,21 @@ public class CreateLagFeaturesTask : BaseTask<CreateLagFeaturesOption>
             }
         }
 
+        foreach (var column in Options.KeepColumns.Where(column => !headers.Contains(column)))
+            errors.Add($"KeepColumn '{column}' not found in input file");
+
         if (!string.IsNullOrWhiteSpace(Options.TargetColumn) &&
             !headers.Contains(Options.TargetColumn))
         {
             errors.Add($"TargetColumn '{Options.TargetColumn}' not found in input file");
+        }
+
+        if (errors.Count == 0)
+        {
+            HeaderNames.RefuseTaken(
+                Options.LagColumns.Distinct(StringComparer.Ordinal).SelectMany(column => Options.LagPeriods.Distinct().Select(period => $"{column}_lag{period}")),
+                [Options.GroupByColumn, .. Options.KeepColumns, Options.TargetColumn ?? string.Empty],
+                "Rename the column that is in the way first, or do not keep it.");
         }
 
         return [.. errors];

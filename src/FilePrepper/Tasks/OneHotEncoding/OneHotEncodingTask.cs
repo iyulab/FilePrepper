@@ -1,4 +1,6 @@
-﻿namespace FilePrepper.Tasks.OneHotEncoding;
+﻿using FilePrepper.Utils;
+
+namespace FilePrepper.Tasks.OneHotEncoding;
 
 /// <summary>
 /// Perform One-Hot Encoding on specified categorical columns.
@@ -18,8 +20,9 @@ public class OneHotEncodingTask : BaseTask<OneHotEncodingOption>
     protected override RowWork PlanRows(IReadOnlyList<string> headers, IEnumerable<Dictionary<string, string>> rows)
     {
         var categories = CategoriesOf(rows);
-        var output = headers.ToList();
-        output.AddRange(categories.SelectMany(column => column.Value.Select(category => category.Column)).Except(output).ToList());
+        var columns = categories.SelectMany(column => column.Value.Select(category => category.Column)).ToList();
+        HeaderNames.RefuseTaken(columns, headers, "Rename the column that is in the way first.");
+        List<string> output = [.. headers, .. columns];
         if (!Options.KeepOriginalColumns)
             output.RemoveAll(categories.ContainsKey);
 

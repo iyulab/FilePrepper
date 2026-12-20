@@ -37,4 +37,23 @@ internal static class HeaderNames
             $"{Path.GetFileName(source)} has columns of the same name: {string.Join("; ", repeated)}. " +
             "A column is found by its name, so only one of them could be kept; rename or remove the repeats in the source file first.");
     }
+
+    /// <summary>
+    /// Throws when a column a task makes has the name of another: one the table has already, or one made beside it. The second
+    /// would be written over the first, and the table would look whole.
+    /// </summary>
+    /// <param name="made">The columns the task makes.</param>
+    /// <param name="others">The columns that are there beside them.</param>
+    /// <param name="remedy">What the user can do, as a sentence.</param>
+    public static void RefuseTaken(IEnumerable<string> made, IEnumerable<string> others, string remedy)
+    {
+        var taken = others.ToHashSet(StringComparer.Ordinal);
+        var clashes = made.Where(name => !taken.Add(name)).Distinct(StringComparer.Ordinal).ToList();
+        if (clashes.Count == 0)
+            return;
+
+        throw new ValidationException(
+            $"A new column would have the name of another: {string.Join(", ", clashes.Select(name => $"'{name}'"))}. {remedy}",
+            ValidationExceptionErrorCode.General);
+    }
 }

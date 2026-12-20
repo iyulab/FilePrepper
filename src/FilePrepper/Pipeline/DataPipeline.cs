@@ -1452,6 +1452,13 @@ public class DataPipeline
             }
         }
 
+        var repeated = Tasks.Unpivot.UnpivotOption.RepeatedNames(baseColumns, indexColumn, valueColumns).ToList();
+        if (repeated.Count > 0)
+        {
+            throw new ArgumentException(
+                $"The result would have two columns named '{repeated[0]}': the base, index and value columns need names of their own", nameof(valueColumns));
+        }
+
         // Build output column names
         var outputColumnNames = new List<string>();
         outputColumnNames.AddRange(baseColumns);

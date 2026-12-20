@@ -97,6 +97,14 @@ public class UnpivotOption : SingleInputOption
             errors.Add("Index column name cannot be empty or whitespace");
         }
 
+        errors.AddRange(RepeatedNames(BaseColumns, IndexColumnName, ValueColumnNames)
+            .Select(name => $"The output would have two columns named '{name}': the base, index and value columns need names of their own"));
+
         return [.. errors];
     }
+
+    /// <summary>The names that two columns of the long table would have; the second would be written over the first.</summary>
+    internal static IEnumerable<string> RepeatedNames(IEnumerable<string> baseColumns, string indexColumn, IEnumerable<string> valueColumns) =>
+        baseColumns.Distinct(StringComparer.Ordinal).Append(indexColumn).Concat(valueColumns)
+            .GroupBy(name => name, StringComparer.Ordinal).Where(group => group.Count() > 1).Select(group => group.Key);
 }

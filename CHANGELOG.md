@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Breaking: the z-score of a column of one value is 0** on every path. `normalize -m ZScore` wrote the column's mean in place of it, and `DataPipeline.Normalize`
   with an output column refused the column.
+- **Breaking: a new column is refused when its name is taken.** `one-hot-encoding`, `stats`, `window --type rolling`, `create-lag-features` and `unpivot` wrote
+  it over the column that had the name - one of the input, or another they had just made - and reported success. Rename the column that is in the
+  way, or give another suffix.
+- `create-lag-features --keep-columns` refuses a column the input does not have; it was left out without a word.
 - `drop-duplicates`, `unpivot`, `explode`, `split-list`, `stats`, `window --type rolling` and `data-sampling` read a delimited file a row at a time instead of
   holding it: 1,000,000 rows of 7 columns (46 MB) took 0.7 to 2.1 GB and take 50 to 270 MB. `drop-duplicates` keeps the cells it compares, `stats` the numbers
   of its columns, `data-sampling` the rows it takes; the same seed takes the same rows. The output replaces an existing file only when it is complete.

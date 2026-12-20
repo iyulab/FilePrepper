@@ -36,8 +36,7 @@ public class UnpivotTask : BaseTask<UnpivotOption>
             }
         }
 
-        string[] columns = [.. Options.BaseColumns, Options.IndexColumnName, .. Options.ValueColumnNames];
-        return new RowWork([.. columns.Distinct(StringComparer.Ordinal)], Make, () =>
+        return new RowWork([.. Options.BaseColumns.Distinct(StringComparer.Ordinal), Options.IndexColumnName, .. Options.ValueColumnNames], Make, () =>
         {
             _logger.LogInformation("Unpivot complete: {InputRows} wide rows → {OutputRows} long rows", wide, made);
             if (skipped > 0)

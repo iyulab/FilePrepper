@@ -28,8 +28,9 @@ public class WindowTask : BaseTask<WindowOption>
 
         var windows = ColumnsNamed(Options.TargetColumns)
             .Select(column => new RollingWindow(column, column + Options.OutputSuffix, Options.WindowSize)).ToList();
+        HeaderNames.RefuseTaken(windows.Select(window => window.Output), headers, "Give another suffix.");
         var read = 0L;
-        return new RowWork([.. headers.Union(windows.Select(window => window.Output), StringComparer.Ordinal)], row =>
+        return new RowWork([.. headers, .. windows.Select(window => window.Output)], row =>
         {
             read++;
             foreach (var window in windows)
