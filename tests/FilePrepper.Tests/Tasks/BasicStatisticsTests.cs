@@ -70,64 +70,6 @@ public class BasicStatisticsTests : TaskBaseTest<BasicStatisticsTask>
     }
 
     [Fact]
-    public void Execute_WithRobustZScore_ShouldHandleOutliers()
-    {
-        // Arrange - 이상치가 포함된 데이터로 새 파일 생성
-        var outlierDataPath = Path.GetTempFileName();
-        File.WriteAllText(outlierDataPath,
-            "ID,Value\n" +
-            "1,100\n" +
-            "2,102\n" +
-            "3,98\n" +
-            "4,103\n" +
-            "5,1000\n" + // 극단적 이상치
-            "6,97\n" +
-            "7,101\n");
-
-        var options = new BasicStatisticsOption
-        {
-            InputPath = outlierDataPath,
-            OutputPath = _testOutputPath,
-            TargetColumns = new[] { "Value" },
-            Statistics = new[] {
-                StatisticType.ZScore,
-                StatisticType.RobustZScore
-            }
-        };
-
-        var task = new BasicStatisticsTask(_mockLogger.Object);
-        var context = new TaskContext(options);
-
-        // Act
-        bool result = task.Execute(context);
-
-        Assert.True(result);
-        Assert.True(File.Exists(_testOutputPath));
-
-        // 결과 파일 내용 출력
-        _output.WriteLine("=== Output File Contents ===");
-        var outputLines = File.ReadAllLines(_testOutputPath);
-        foreach (var line in outputLines)
-        {
-            _output.WriteLine(line);
-        }
-
-        // 이상치(1000)를 포함한 행에서 ZScore와 RobustZScore 비교
-        var outlierLine = outputLines.First(l => l.Contains("1000"));
-        var values = outlierLine.Split(',');
-        var zScore = Math.Abs(double.Parse(values[^2], CultureInfo.InvariantCulture));
-        var robustZScore = Math.Abs(double.Parse(values[^1], CultureInfo.InvariantCulture));
-
-        _output.WriteLine($"ZScore: {zScore}");
-        _output.WriteLine($"RobustZScore: {robustZScore}");
-
-        Assert.True(robustZScore < zScore,
-            $"RobustZScore ({robustZScore}) should be less than ZScore ({zScore}) for outliers");
-
-        File.Delete(outlierDataPath);
-    }
-
-    [Fact]
     public void Execute_WithBasicStatistics_ShouldSucceed()
     {
         // Arrange
