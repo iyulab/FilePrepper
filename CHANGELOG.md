@@ -39,6 +39,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `drop-duplicates`, `unpivot`, `explode`, `split-list`, `stats`, `window --type rolling` and `data-sampling` read a delimited file a row at a time instead of
   holding it: 1,000,000 rows of 7 columns (46 MB) took 0.7 to 2.1 GB and take 50 to 270 MB. `drop-duplicates` keeps the cells it compares, `stats` the numbers
   of its columns, `data-sampling` the rows it takes. The output replaces an existing file only when it is complete.
+- `create-lag-features` holds the cells its output is made of, not the table, and writes the output as it makes it: 1,000,000 rows of 7 columns (37 MB) took 1.6 GB and 8.6 s,
+  and take 0.3 GB and 3.3 s. The output is the same, and replaces an existing file only when it is complete.
 - `stats` says once per column how many cells are not numbers, where it wrote a line for each.
 - **Breaking: `BaseTask<T>.RowWork` makes any number of rows of one**: its `Make` gives an `IEnumerable` of rows, for a task of yours that works row by row. One made
   with a function that gives a row or null still works, by a second constructor; a lambda that only ever gives `null` fits both and must say which it is

@@ -21,116 +21,93 @@ public class CreateLagFeaturesTask : BaseTask<CreateLagFeaturesOption>
     }
 
     /// <summary>
-    /// The group column, the columns kept, one column per lag and the target — the columns of every row it makes, and so of the
-    /// output when no row comes out (an input of one row has no row with a lag of its own to give).
+    /// A column of the output: the cell of a column of the input, in the row itself or a number of rows earlier in its group.
     /// </summary>
-    protected override IReadOnlyList<string>? DeclaredOutputHeaders()
+    private sealed record OutputColumn(string Name, string Source, int Lag);
+
+    /// <summary>The group column, the columns kept, one column per lag and the target.</summary>
+    private List<OutputColumn> OutputColumns()
     {
-        var kept = _originalHeaders.ToHashSet(StringComparer.Ordinal);
-        List<string> columns = [Options.GroupByColumn];
-        columns.AddRange(Options.KeepColumns.Where(kept.Contains));
-        columns.AddRange(Options.LagColumns.SelectMany(lagColumn => Options.LagPeriods.Select(period => $"{lagColumn}_lag{period}")));
-        if (!string.IsNullOrWhiteSpace(Options.TargetColumn) && kept.Contains(Options.TargetColumn))
-            columns.Add(Options.TargetColumn);
-        return [.. columns.Distinct(StringComparer.Ordinal)];
+        List<OutputColumn> columns = [AsItIs(Options.GroupByColumn), .. Options.KeepColumns.Select(AsItIs)];
+        columns.AddRange(Options.LagColumns.SelectMany(column => Options.LagPeriods.Select(period => new OutputColumn($"{column}_lag{period}", column, period))));
+        if (!string.IsNullOrWhiteSpace(Options.TargetColumn))
+            columns.Add(AsItIs(Options.TargetColumn));
+        return [.. columns.DistinctBy(column => column.Name, StringComparer.Ordinal)];
+
+        static OutputColumn AsItIs(string name) => new(name, name, 0);
     }
 
-    protected override Task<List<Dictionary<string, string>>> ProcessRecordsAsync(
-        List<Dictionary<string, string>> records)
+    /// <summary>
+    /// A lag needs its group in time order, so the rows are held - but only the cells the output is made of, and the output is written
+    /// as it is made.
+    /// </summary>
+    protected override async Task<bool> TryWriteRowsAsReadAsync(TaskContext context)
     {
-        _logger.LogInformation("Creating lag features for {Count} records", records.Count);
+        _logger.LogInformation("Reading input file: {InputPath}", context.InputPath);
+        var (headers, rows) = await OpenTableAsync(context.InputPath);
+        _originalHeaders = [.. headers];
 
-        // Group records by GroupByColumn
-        var grouped = records
-            .GroupBy(r => r.GetValueOrDefault(Options.GroupByColumn, string.Empty))
-            .ToList();
+        var columns = OutputColumns();
+        await WriteRowsAsync(context.OutputPath!, [.. columns.Select(column => column.Name)], RowsWithLags(columns, headers, rows));
+        return true;
+    }
 
-        _logger.LogInformation("Grouped into {GroupCount} groups by column '{Column}'",
-            grouped.Count, Options.GroupByColumn);
+    private IEnumerable<string[]> RowsWithLags(List<OutputColumn> columns, IReadOnlyList<string> headers, IEnumerable<string[]> rows)
+    {
+        List<string> held = [.. columns.Select(column => column.Source).Append(Options.TimeColumn).Distinct(StringComparer.Ordinal)];
+        var positions = held.Select(name => headers.ToList().IndexOf(name)).ToArray();
+        var (group, time) = (held.IndexOf(Options.GroupByColumn), held.IndexOf(Options.TimeColumn));
+        var plan = columns.Select(column => (At: held.IndexOf(column.Source), column.Lag)).ToArray();
 
-        var result = new List<Dictionary<string, string>>();
-        var order = ChooseTimeOrder(records);
-        var repeatedTimes = 0;
-
-        foreach (var group in grouped)
+        var cells = new List<string[]>();
+        var groups = new List<List<int>>();
+        var groupOf = new Dictionary<string, (string Key, List<int> Rows)>(StringComparer.Ordinal);
+        foreach (var row in rows)
         {
-            var groupKey = group.Key;
-
-            // Sort by TimeColumn within each group
-            var sortedRecords = SortByTime(group, order).ToList();
-            repeatedTimes += sortedRecords.Zip(sortedRecords.Skip(1), (a, b) => TimeText(a) == TimeText(b)).Count(same => same);
-
-            _logger.LogDebug("Processing group '{Key}' with {Count} records", groupKey, sortedRecords.Count);
-
-            // Create lag features for each record in the group
-            for (int i = 0; i < sortedRecords.Count; i++)
+            var kept = Array.ConvertAll(positions, position => row[position]);
+            if (!groupOf.TryGetValue(kept[group], out var own))
             {
-                var currentRecord = sortedRecords[i];
-                var newRecord = new Dictionary<string, string>();
+                own = (kept[group], []);
+                groupOf.Add(own.Key, own);
+                groups.Add(own.Rows);
+            }
 
-                // Keep GroupByColumn
-                newRecord[Options.GroupByColumn] = groupKey;
+            kept[group] = own.Key; // one string for the group, not one for each of its rows
+            own.Rows.Add(cells.Count);
+            cells.Add(kept);
+        }
 
-                // Keep KeepColumns
-                foreach (var keepCol in Options.KeepColumns)
-                {
-                    if (currentRecord.TryGetValue(keepCol, out var value))
-                    {
-                        newRecord[keepCol] = value;
-                    }
-                }
+        _logger.LogInformation("Creating lag features for {Count} records in {GroupCount} groups by column '{Column}'",
+            cells.Count, groups.Count, Options.GroupByColumn);
 
-                // Create lag features
-                bool hasNullLag = false;
-                foreach (var lagColumn in Options.LagColumns)
-                {
-                    foreach (var lagPeriod in Options.LagPeriods)
-                    {
-                        var lagIndex = i - lagPeriod;
-                        var lagColumnName = $"{lagColumn}_lag{lagPeriod}";
+        var inTimeOrder = ChooseTimeOrder(cells, time);
+        var (made, repeatedTimes) = (0, 0);
+        foreach (var members in groups)
+        {
+            var ordered = inTimeOrder(members).ToArray();
+            for (var i = 0; i < ordered.Length; i++)
+            {
+                if (i > 0 && cells[ordered[i]][time] == cells[ordered[i - 1]][time])
+                    repeatedTimes++;
 
-                        if (lagIndex >= 0 && lagIndex < sortedRecords.Count)
-                        {
-                            // Get value from previous time step
-                            var lagValue = sortedRecords[lagIndex].GetValueOrDefault(lagColumn, string.Empty);
-                            newRecord[lagColumnName] = lagValue;
+                var output = Array.ConvertAll(plan, column => column.Lag <= i ? cells[ordered[i - column.Lag]][column.At] : string.Empty);
+                if (Options.DropNullRows && plan.Zip(output).Any(item => item.First.Lag > 0 && string.IsNullOrWhiteSpace(item.Second)))
+                    continue;
 
-                            if (string.IsNullOrWhiteSpace(lagValue))
-                            {
-                                hasNullLag = true;
-                            }
-                        }
-                        else
-                        {
-                            // No data available for this lag
-                            newRecord[lagColumnName] = string.Empty;
-                            hasNullLag = true;
-                        }
-                    }
-                }
-
-                // Keep TargetColumn
-                if (!string.IsNullOrWhiteSpace(Options.TargetColumn))
-                {
-                    if (currentRecord.TryGetValue(Options.TargetColumn, out var targetValue))
-                    {
-                        newRecord[Options.TargetColumn] = targetValue;
-                    }
-                }
-
-                // Add record if it doesn't have null lags (or if we're keeping null rows)
-                if (!Options.DropNullRows || !hasNullLag)
-                {
-                    result.Add(newRecord);
-                }
+                made++;
+                yield return output;
             }
         }
 
-        var blankTimes = records.Count(record => string.IsNullOrWhiteSpace(TimeText(record)));
+        SayWhatWasDone(cells.Count, made, cells.Count(row => string.IsNullOrWhiteSpace(row[time])), repeatedTimes);
+    }
+
+    private void SayWhatWasDone(int read, int made, int blankTimes, int repeatedTimes)
+    {
         if (blankTimes > 0)
         {
             _logger.LogWarning("{Count} of {Total} row(s) have no value in time column '{Column}' and are placed first in their group",
-                blankTimes, records.Count, Options.TimeColumn);
+                blankTimes, read, Options.TimeColumn);
         }
 
         if (repeatedTimes > 0)
@@ -139,50 +116,49 @@ public class CreateLagFeaturesTask : BaseTask<CreateLagFeaturesOption>
                 repeatedTimes);
         }
 
-        _logger.LogInformation("Created {Count} records with lag features", result.Count);
-
+        _logger.LogInformation("Created {Count} records with lag features", made);
         if (Options.DropNullRows)
-        {
-            var droppedCount = records.Count - result.Count;
-            _logger.LogInformation("Dropped {Count} rows with null lag values", droppedCount);
-        }
-
-        return Task.FromResult(result);
+            _logger.LogInformation("Dropped {Count} rows with null lag values", read - made);
     }
-
-    private enum TimeOrder { Number, Date, Text }
-
-    private string TimeText(Dictionary<string, string> record) => record.GetValueOrDefault(Options.TimeColumn, string.Empty);
 
     /// <summary>
-    /// How the time column is ordered, decided over the whole column so every group is ordered the same way: numbers when each
-    /// value is a number, dates when each is a date. A text order puts "10" before "2", so it is the last resort and is said.
+    /// How the rows of a group are ordered by time, decided over the whole column so every group is ordered the same way: numbers
+    /// when each value is a number, dates when each is a date. A text order puts "10" before "2", so it is the last resort and is said.
     /// </summary>
-    private TimeOrder ChooseTimeOrder(List<Dictionary<string, string>> records)
+    private Func<List<int>, IEnumerable<int>> ChooseTimeOrder(List<string[]> cells, int time)
     {
-        var times = records.Select(TimeText).Where(time => !string.IsNullOrWhiteSpace(time)).ToList();
-        if (times.Count > 0 && times.All(time => Utils.NumberText.TryParse(time, out _)))
-            return TimeOrder.Number;
+        if (cells.All(row => string.IsNullOrWhiteSpace(row[time])))
+            return rows => rows.OrderBy(row => cells[row][time], StringComparer.Ordinal);
 
-        if (times.Count > 0 && times.All(time => Utils.DateText.TryParse(time, out _)))
-            return TimeOrder.Date;
+        if (Times(text => NumberText.TryParse(text, out var number) ? number : null, double.NegativeInfinity) is { } numbers)
+            return rows => rows.OrderBy(row => numbers[row]);
 
-        if (times.Count > 0)
+        if (Times<DateTime>(text => DateText.TryParse(text, out var date) ? date : null, DateTime.MinValue) is { } dates)
+            return rows => rows.OrderBy(row => dates[row]);
+
+        _logger.LogWarning(
+            "Time column '{Column}' is neither all numbers nor all dates, so its values are ordered as text (\"10\" before \"2\")",
+            Options.TimeColumn);
+        return rows => rows.OrderBy(row => cells[row][time], StringComparer.Ordinal);
+
+        // The time of every row, a blank one first; nothing when a cell is not such a time.
+        T[]? Times<T>(Func<string, T?> read, T blank) where T : struct
         {
-            _logger.LogWarning(
-                "Time column '{Column}' is neither all numbers nor all dates, so its values are ordered as text (\"10\" before \"2\")",
-                Options.TimeColumn);
+            var times = new T[cells.Count];
+            for (var row = 0; row < times.Length; row++)
+            {
+                var text = cells[row][time];
+                if (string.IsNullOrWhiteSpace(text))
+                    times[row] = blank;
+                else if (read(text) is { } value)
+                    times[row] = value;
+                else
+                    return null;
+            }
+
+            return times;
         }
-
-        return TimeOrder.Text;
     }
-
-    private IEnumerable<Dictionary<string, string>> SortByTime(IEnumerable<Dictionary<string, string>> rows, TimeOrder order) => order switch
-    {
-        TimeOrder.Number => rows.OrderBy(row => Utils.NumberText.TryParse(TimeText(row), out var number) ? number : double.NegativeInfinity),
-        TimeOrder.Date => rows.OrderBy(row => Utils.DateText.TryParse(TimeText(row), out var date) ? date : DateTime.MinValue),
-        _ => rows.OrderBy(TimeText, StringComparer.Ordinal)
-    };
 
     protected override string[] ValidateTaskSpecific(TaskContext context)
     {
