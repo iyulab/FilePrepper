@@ -1498,7 +1498,7 @@ public class DataPipeline
                     var allEmpty = valueColumns.All(vc =>
                     {
                         var value = unpivotedRow.GetValueOrDefault(vc, string.Empty);
-                        return string.IsNullOrWhiteSpace(value) || value == "0";
+                        return string.IsNullOrWhiteSpace(value);
                     });
 
                     if (allEmpty)

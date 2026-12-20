@@ -59,11 +59,10 @@ public class UnpivotTask : BaseTask<UnpivotOption>
 
     private bool IsEmptyRow(Dictionary<string, string> row)
     {
-        // Check if all value columns are empty or zero
         return Options.ValueColumnNames.All(valueColumn =>
         {
             var value = row.GetValueOrDefault(valueColumn, string.Empty);
-            return string.IsNullOrWhiteSpace(value) || value == "0";
+            return string.IsNullOrWhiteSpace(value);
         });
     }
 

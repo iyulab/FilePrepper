@@ -657,7 +657,8 @@ public class DataPipelineTests
                 ["Order"] = "W001",
                 ["1차_Qty"] = "300",
                 ["2차_Qty"] = "400",
-                ["3차_Qty"] = ""  // Empty - should be skipped
+                ["3차_Qty"] = "",  // Empty - should be skipped
+                ["4차_Qty"] = "0"  // A value like any other
             }
         };
 
@@ -669,16 +670,17 @@ public class DataPipelineTests
                 {
                     new UnpivotColumnGroup { Columns = new[] { "1차_Qty" }, IndexValue = "1" },
                     new UnpivotColumnGroup { Columns = new[] { "2차_Qty" }, IndexValue = "2" },
-                    new UnpivotColumnGroup { Columns = new[] { "3차_Qty" }, IndexValue = "3" }
+                    new UnpivotColumnGroup { Columns = new[] { "3차_Qty" }, IndexValue = "3" },
+                    new UnpivotColumnGroup { Columns = new[] { "4차_Qty" }, IndexValue = "4" }
                 },
                 indexColumn: "Index",
                 valueColumns: new[] { "Qty" },
                 skipEmptyRows: true)
             .ToDataFrame();
 
-        // Assert - Should have 2 rows (empty 3차 skipped)
-        result.Rows.Should().HaveCount(2);
-        result.Rows.Select(r => r["Index"]).Should().BeEquivalentTo(new[] { "1", "2" });
+        // Assert - Should have 3 rows (empty 3차 skipped)
+        result.Rows.Should().HaveCount(3);
+        result.Rows.Select(r => r["Index"]).Should().BeEquivalentTo(new[] { "1", "2", "4" });
     }
 
     [Fact]

@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   it over the column that had the name - one of the input, or another they had just made - and reported success. Rename the column that is in the
   way, or give another suffix.
 - `create-lag-features --keep-columns` refuses a column the input does not have; it was left out without a word.
+- **Breaking: `unpivot` keeps a row whose values are 0.** A `0` counted as an empty cell (`0.0` did not), so by default those rows were missing from the
+  output, though the option speaks of empty ones. `DataPipeline.Unpivot` did the same. To drop them, use `filter-rows` on the long table.
 - `drop-duplicates`, `unpivot`, `explode`, `split-list`, `stats`, `window --type rolling` and `data-sampling` read a delimited file a row at a time instead of
   holding it: 1,000,000 rows of 7 columns (46 MB) took 0.7 to 2.1 GB and take 50 to 270 MB. `drop-duplicates` keeps the cells it compares, `stats` the numbers
   of its columns, `data-sampling` the rows it takes; the same seed takes the same rows. The output replaces an existing file only when it is complete.

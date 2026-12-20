@@ -374,7 +374,7 @@ public sealed class RowByRowTasksTests : IDisposable
         {
             "filter" => 39_998,
             "distinct" or "distinct-last" => 2,
-            "unpivot" => 79_999, // the row of a 0 is taken for an empty one
+            "unpivot" => 80_000,
             "sample" => 1,
             "sample-groups" => 400,
             "sample-every" => 20_000,
