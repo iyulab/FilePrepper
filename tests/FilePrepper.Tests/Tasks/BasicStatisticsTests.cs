@@ -1,4 +1,5 @@
 ﻿using FilePrepper.Tasks.BasicStatistics;
+using FilePrepper.Pipeline;
 using FilePrepper.Tasks;
 using Moq;
 using System.Globalization;
@@ -278,6 +279,17 @@ public class BasicStatisticsTests : TaskBaseTest<BasicStatisticsTask>
         Assert.Equal(303.1836, scores[4], 3);
         Assert.Equal(0.6745, scores[3], 3);
         Assert.Equal(0, scores[6]);
+    }
+
+    [Theory]
+    [InlineData("4,1,3,2", "4,1.75,3.25")]
+    [InlineData("10,20,30,40,50,60,70,80,90", "10,30,70")]
+    public void The_quartiles_are_those_of_the_pipeline(string column, string first)
+    {
+        Assert.Equal(first, Described(column, StatisticType.Q1, StatisticType.Q3)[0]);
+
+        var pipeline = ColumnStatistics.Of("x", column.Split(','));
+        Assert.Equal(first, FormattableString.Invariant($"{column.Split(',')[0]},{pipeline.Q1},{pipeline.Q3}"));
     }
 
     [Fact]

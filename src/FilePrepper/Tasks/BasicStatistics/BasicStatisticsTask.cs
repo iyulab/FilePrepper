@@ -1,3 +1,4 @@
+using FilePrepper.Pipeline;
 using FilePrepper.Utils;
 
 namespace FilePrepper.Tasks.BasicStatistics;
@@ -117,9 +118,8 @@ public class BasicStatisticsTask : BaseTask<BasicStatisticsOption>
             StatisticType.Min => _numbers.Min(),
             StatisticType.Max => _numbers.Max(),
             StatisticType.Median => MathUtils.CalculateMedian(_numbers),
-            StatisticType.Q1 or StatisticType.Q3 when _numbers.Count == 1 => _numbers[0], // no half to take the median of
-            StatisticType.Q1 => MathUtils.CalculateMedian(_numbers.Order().Take(_numbers.Count / 2)),
-            StatisticType.Q3 => MathUtils.CalculateMedian(_numbers.Order().Skip((_numbers.Count + 1) / 2)),
+            StatisticType.Q1 => ColumnStatistics.PercentileOfSorted([.. _numbers.Order()], 0.25),
+            StatisticType.Q3 => ColumnStatistics.PercentileOfSorted([.. _numbers.Order()], 0.75),
             StatisticType.MAD => MathUtils.CalculateMAD(_numbers),
             _ => throw new ArgumentException($"Unknown statistic: {statistic}", nameof(statistic)),
         };
