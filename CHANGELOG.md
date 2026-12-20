@@ -23,9 +23,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a size, which it never used.
 - `drop-duplicates`, `unpivot`, `explode`, `split-list`, `stats`, `window --type rolling` and `data-sampling` read a delimited file a row at a time instead of
   holding it: 1,000,000 rows of 7 columns (46 MB) took 0.7 to 2.1 GB and take 50 to 270 MB. `drop-duplicates` keeps the cells it compares, `stats` the numbers
-  of its columns, `data-sampling` the rows it takes; the same seed takes the same rows. The output replaces an existing file only when it is complete.
+  of its columns, `data-sampling` the rows it takes. The output replaces an existing file only when it is complete.
 - `stats` says once per column how many cells are not numbers, where it wrote a line for each.
-- `MathUtils.PercentRankIn` takes numbers that are already sorted, in place of `CalculatePercentRank`, which sorted them for every value.
+- **Breaking:** `MathUtils.PercentRankIn` takes numbers that are already sorted, in place of `CalculatePercentRank`, which sorted them for every value.
 
 ### Fixed
 
@@ -38,6 +38,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A sample of 0.29 of 100 rows is 29 rows**, not 28.
 - **`stats --stats PercentRank` sorts a column once**, not once for every row: 20,000 rows took 35 seconds and take less than one.
 - `stats` gives the number itself as `Q1` and `Q3` of a column with one number; it gave 0.
+- `window` says a mistake of the caller in one line, as the other commands do; it wrote the stack as well.
 - `unpivot` writes the long columns also when every row is left out as empty; the output was headed as the input.
 
 ## [0.18.0] - 2026-12-20

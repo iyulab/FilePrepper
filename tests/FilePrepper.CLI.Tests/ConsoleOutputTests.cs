@@ -54,6 +54,19 @@ public class ConsoleOutputTests : CommandTestBase
     }
 
     [Fact]
+    public async Task Window_logs_no_error_for_a_column_that_is_not_there()
+    {
+        // window had a handler of its own, which wrote the stack.
+        var log = new Captured();
+        var input = CreateTestCsv("one.csv", ["a", "b"], [["1", "2"]]);
+
+        var exit = await RunCommandAsync(new WindowCommand(log), "--input", input, "--output", GetTempPath("out.csv"), "--type", "rolling", "--columns", "nope");
+
+        exit.Should().Be(1);
+        log.Entries.Should().NotContain(entry => entry.Level >= LogLevel.Error);
+    }
+
+    [Fact]
     public async Task A_failing_command_logs_no_error_for_a_mistake_of_the_caller()
     {
         var log = new Captured();

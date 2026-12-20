@@ -166,9 +166,7 @@ public class WindowCommand : BaseCommand
         }
         catch (Exception ex)
         {
-            Logger.LogError(ex, "Error executing window command");
-            AnsiConsole.MarkupLine($"[red]Error: {ex.Message}[/]");
-            return 1;
+            return HandleError(ex);
         }
     }
 }
