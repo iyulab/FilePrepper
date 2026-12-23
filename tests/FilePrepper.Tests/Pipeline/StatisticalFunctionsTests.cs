@@ -480,8 +480,8 @@ public class StatisticalFunctionsTests
     [Trait("Category", "Slow")]
     public void GetStatistics_WithLargeDataset_PerformsEfficiently()
     {
-        // Arrange - 10K rows
-        var rows = Enumerable.Range(1, 10000)
+        // Arrange - 100K rows: a pass per row would take minutes, a loaded machine does not take five seconds
+        var rows = Enumerable.Range(1, 100_000)
             .Select(i => new Dictionary<string, string> { ["value"] = i.ToString() })
             .ToArray();
 
@@ -493,7 +493,7 @@ public class StatisticalFunctionsTests
         sw.Stop();
 
         // Assert
-        sw.ElapsedMilliseconds.Should().BeLessThan(100);
+        sw.ElapsedMilliseconds.Should().BeLessThan(5000);
     }
 
     [Fact]
@@ -519,8 +519,8 @@ public class StatisticalFunctionsTests
     [Trait("Category", "Slow")]
     public void Normalize_WithLargeDataset_PerformsEfficiently()
     {
-        // Arrange - 10K rows
-        var rows = Enumerable.Range(1, 10000)
+        // Arrange - 100K rows: a pass per row would take minutes, a loaded machine does not take five seconds
+        var rows = Enumerable.Range(1, 100_000)
             .Select(i => new Dictionary<string, string> { ["id"] = i.ToString(), ["value"] = (i * 10).ToString() })
             .ToArray();
 
@@ -532,7 +532,7 @@ public class StatisticalFunctionsTests
         sw.Stop();
 
         // Assert
-        sw.ElapsedMilliseconds.Should().BeLessThan(200);
+        sw.ElapsedMilliseconds.Should().BeLessThan(5000);
     }
 
     #endregion
