@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **The C# examples of the README and of `docs/` compile.** `await DataPipeline.FromCsvAsync(path).Normalize(...)`, the shape most of them had,
+  does not: the file is read by an awaited call and the steps follow on its result (`var data = await DataPipeline.FromCsvAsync(path);` then
+  `await data.Normalize(...)`). Others named options that do not exist (`ScalingMethod`, `JoinKeys`, `Sample`), and the first one filtered on
+  `int.Parse(row["Age"]) >= 30` after `Age` had been normalized to 0..1, which threw or dropped every row. CI now compiles every example.
+- "67-90% reduction in file I/O" is replaced by what it counted: a chain opens two files, *n* separate commands open 2*n*. It was never a
+  measurement of time.
+
 ## [0.18.0] - 2026-12-20
 
 ### Added

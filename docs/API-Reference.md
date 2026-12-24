@@ -12,24 +12,26 @@ dotnet add package FilePrepper
 
 ## Recommended: Pipeline API (v0.4.0+)
 
-The Pipeline API provides a fluent interface for efficient data preprocessing with **67-90% reduction in file I/O**.
+The Pipeline API provides a fluent interface for efficient data preprocessing: a chain of steps reads its input once and writes its output once, where *n* separate commands open 2*n* files.
 
 ### Quick Example
 
 ```csharp
 using FilePrepper.Pipeline;
+using FilePrepper.Tasks.NormalizeData;
 
-await DataPipeline
-    .FromCsvAsync("data.csv")
-    .Normalize(columns: new[] { "Age", "Salary" }, method: NormalizationMethod.MinMax)
-    .FillMissing(columns: new[] { "Score" }, method: FillMethod.Mean)
+var data = await DataPipeline.FromCsvAsync("data.csv");
+await data
     .FilterRows(row => int.Parse(row["Age"]) >= 18)
+    .FillMissing(columns: new[] { "Score" }, method: FillMethod.Mean)
+    .Normalize(columns: new[] { "Age", "Salary" }, method: NormalizationMethod.MinMax)
     .ToCsvAsync("output.csv");
 ```
 
 ### DataPipeline Class
 
 **Factory Methods**:
+<!-- not compiled: signatures -->
 ```csharp
 // From CSV file
 Task<DataPipeline> FromCsvAsync(string path, bool hasHeader = true)
@@ -48,6 +50,7 @@ DataPipeline FromData(IEnumerable<Dictionary<string, string>> data)
 ```
 
 **Transformation Methods** (all return `this` for chaining):
+<!-- not compiled: signatures -->
 ```csharp
 DataPipeline AddColumn(string columnName, Func<Dictionary<string, string>, string> valueSelector)
 DataPipeline RemoveColumns(string[] columnNames)
@@ -66,6 +69,7 @@ DataPipeline Normalize(string column, NormalizationMethod method, string? output
 ```
 
 **Output Methods**:
+<!-- not compiled: signatures -->
 ```csharp
 DataFrame ToDataFrame()  // Get immutable snapshot
 Task ToCsvAsync(string path, bool hasHeader = true)
@@ -76,6 +80,7 @@ IEnumerable<string> GetColumn(string columnName)
 ```
 
 **Enums**:
+<!-- not compiled: signatures -->
 ```csharp
 public enum NormalizationMethod { MinMax, ZScore, Robust }  // Robust added in v0.4.4
 public enum FillMethod { Mean, Median, Mode, Forward, Backward, Constant }
@@ -90,6 +95,7 @@ public enum AggregationMethod {   // Extended in v0.4.4
 
 Represents data grouped by a key column, ready for aggregation:
 
+<!-- not compiled: signatures -->
 ```csharp
 public class GroupedDataPipeline
 {
@@ -104,6 +110,7 @@ public class GroupedDataPipeline
 
 Comprehensive statistical summary for numeric columns:
 
+<!-- not compiled: signatures -->
 ```csharp
 public record ColumnStatistics
 {
@@ -125,6 +132,7 @@ public record ColumnStatistics
 
 Immutable data container for inspection:
 
+<!-- not compiled: signatures -->
 ```csharp
 public class DataFrame
 {
@@ -145,8 +153,8 @@ public class DataFrame
 
 **ML Feature Engineering**:
 ```csharp
-var result = await DataPipeline
-    .FromCsvAsync("orders.csv")
+var orders = await DataPipeline.FromCsvAsync("orders.csv");
+var result = orders
     .AddColumn("Year", row => DateTime.Parse(row["OrderDate"]).Year.ToString())
     .AddColumn("Month", row => DateTime.Parse(row["OrderDate"]).Month.ToString())
     .Normalize(columns: new[] { "Revenue", "Quantity" }, method: NormalizationMethod.MinMax)
@@ -170,8 +178,8 @@ var processed = DataPipeline
 
 **Multi-Format Processing - Excel to JSON**:
 ```csharp
-await DataPipeline
-    .FromExcelAsync("sales.xlsx", sheetName: "Q4_Data")
+var sales = await DataPipeline.FromExcelAsync("sales.xlsx", sheetName: "Q4_Data");
+await sales
     .AddColumn("Total", row =>
         (double.Parse(row["Price"]) * double.Parse(row["Quantity"])).ToString())
     .FilterRows(row => double.Parse(row["Total"]) >= 1000)
@@ -180,16 +188,16 @@ await DataPipeline
 
 **Multi-Format Processing - JSON to Excel**:
 ```csharp
-await DataPipeline
-    .FromJsonAsync("api_response.json")
+var response = await DataPipeline.FromJsonAsync("api_response.json");
+await response
     .Normalize(columns: new[] { "Score", "Rating" }, method: NormalizationMethod.MinMax)
     .ToExcelAsync("normalized_data.xlsx", sheetName: "Results");
 ```
 
 **Multi-Format Processing - XML to CSV**:
 ```csharp
-await DataPipeline
-    .FromXmlAsync("legacy_data.xml", rowElement: "record")
+var legacy = await DataPipeline.FromXmlAsync("legacy_data.xml", rowElement: "record");
+await legacy
     .RenameColumn("OldName", "NewName")
     .RemoveColumns(new[] { "ObsoleteField" })
     .ToCsvAsync("modernized_data.csv");
@@ -205,8 +213,11 @@ await pipeline.ToXmlAsync("output.xml");
 
 **GroupBy/Aggregate (NEW in v0.4.4)** - Time-series batch aggregation:
 ```csharp
-var aggregated = await DataPipeline
-    .FromCsvAsync("sensor_data.csv")
+using FilePrepper.Pipeline;
+using FilePrepper.Tasks.WindowOps;
+
+var sensors = await DataPipeline.FromCsvAsync("sensor_data.csv");
+var aggregated = sensors
     .GroupBy("batch_id")
     .Aggregate(new[]
     {
@@ -251,6 +262,9 @@ them. A key is one column, with the left name.
 
 **Statistical Analysis (NEW in v0.4.4)** - Data exploration:
 ```csharp
+using FilePrepper.Pipeline;
+using FilePrepper.Tasks.NormalizeData;
+
 var data = await DataPipeline.FromCsvAsync("measurements.csv");
 
 // Get comprehensive statistics
@@ -269,8 +283,12 @@ var normalized = data
 
 **Complete ML Pipeline (v0.4.4)** - Full preprocessing workflow:
 ```csharp
-var result = await DataPipeline
-    .FromCsvAsync("raw_sensor_data.csv")
+using FilePrepper.Pipeline;
+using FilePrepper.Tasks.NormalizeData;
+using FilePrepper.Tasks.WindowOps;
+
+var sensors = await DataPipeline.FromCsvAsync("raw_sensor_data.csv");
+await sensors
     // 1. Aggregate by batch
     .GroupBy("batch_id")
     .Aggregate(new[]
@@ -305,8 +323,9 @@ All tasks follow a consistent pattern:
 3. Execute with TaskContext
 
 ```csharp
+using FilePrepper.Tasks;
 using FilePrepper.Tasks.NormalizeData;
-using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 // 1. Configure options
 var options = new NormalizeDataOption
@@ -319,9 +338,8 @@ var options = new NormalizeDataOption
     MaxValue = 1
 };
 
-// 2. Create task
-var logger = loggerFactory.CreateLogger<NormalizeDataTask>();
-var task = new NormalizeDataTask(logger);
+// 2. Create task (or pass an ILogger<NormalizeDataTask> of yours)
+var task = new NormalizeDataTask(NullLogger<NormalizeDataTask>.Instance);
 
 // 3. Execute
 var context = new TaskContext(options);
@@ -331,6 +349,7 @@ bool success = await task.ExecuteAsync(context);
 ## Core Interfaces
 
 ### ITask
+<!-- not compiled: signatures -->
 ```csharp
 public interface ITask
 {
@@ -340,6 +359,7 @@ public interface ITask
 ```
 
 ### ITaskOption
+<!-- not compiled: signatures -->
 ```csharp
 public interface ITaskOption
 {
@@ -354,6 +374,7 @@ public interface ITaskOption
 ```
 
 ### TaskContext
+<!-- not compiled: signatures -->
 ```csharp
 public class TaskContext
 {
@@ -369,7 +390,9 @@ public class TaskContext
 #### AddColumnsTask
 
 ```csharp
+using FilePrepper.Tasks;
 using FilePrepper.Tasks.AddColumns;
+using Microsoft.Extensions.Logging.Abstractions;
 
 var options = new AddColumnsOption
 {
@@ -382,7 +405,7 @@ var options = new AddColumnsOption
     }
 };
 
-var task = new AddColumnsTask(logger);
+var task = new AddColumnsTask(NullLogger<AddColumnsTask>.Instance);
 await task.ExecuteAsync(new TaskContext(options));
 ```
 
@@ -395,7 +418,7 @@ var options = new RemoveColumnsOption
 {
     InputPath = "data.csv",
     OutputPath = "output.csv",
-    TargetColumns = new[] { "TempCol", "Debug", "Notes" }
+    RemoveColumns = new List<string> { "TempCol", "Debug", "Notes" }
 };
 ```
 
@@ -408,7 +431,7 @@ var options = new RenameColumnsOption
 {
     InputPath = "data.csv",
     OutputPath = "output.csv",
-    ColumnMapping = new Dictionary<string, string>
+    RenameMap = new Dictionary<string, string>
     {
         { "OldName", "NewName" },
         { "Age", "Years" }
@@ -434,6 +457,7 @@ var options = new ReorderColumnsOption
 #### DataTypeConvertTask
 
 ```csharp
+using System.Globalization;
 using FilePrepper.Tasks.DataTypeConvert;
 
 var options = new DataTypeConvertOption
@@ -446,7 +470,7 @@ var options = new DataTypeConvertOption
         {
             ColumnName = "Date",
             TargetType = DataType.DateTime,
-            Format = "yyyy-MM-dd"
+            DateTimeFormat = "yyyy-MM-dd"
         },
         new()
         {
@@ -456,10 +480,10 @@ var options = new DataTypeConvertOption
         new()
         {
             ColumnName = "Price",
-            TargetType = DataType.Decimal
+            TargetType = DataType.Decimal,
+            Culture = CultureInfo.GetCultureInfo("en-US")   // the invariant culture without it
         }
-    },
-    Culture = CultureInfo.GetCultureInfo("en-US")
+    }
 };
 ```
 
@@ -493,7 +517,11 @@ var options = new ScaleDataOption
     InputPath = "data.csv",
     OutputPath = "output.csv",
     TargetColumns = new[] { "Height", "Weight" },
-    Method = ScalingMethod.Standardization
+    ScaleColumns = new List<ScaleColumnOption>
+    {
+        new() { ColumnName = "Height", Method = ScaleMethod.Standardization },
+        new() { ColumnName = "Weight", Method = ScaleMethod.MinMax }
+    }
 };
 ```
 
@@ -508,9 +536,11 @@ var options = new FillMissingValuesOption
 {
     InputPath = "data.csv",
     OutputPath = "output.csv",
-    TargetColumns = new[] { "Age", "Salary" },
-    Method = FillMethod.Mean,
-    ConstantValue = "0"  // For FillMethod.Constant
+    FillMethods = new List<ColumnFillMethod>
+    {
+        new() { ColumnName = "Age", Method = FillMethod.Mean },
+        new() { ColumnName = "Salary", Method = FillMethod.FixedValue, FixedValue = "0" }
+    }
 };
 ```
 
@@ -551,6 +581,7 @@ var options = new DateExtractionOption
 
 ```csharp
 using FilePrepper.Tasks.Aggregate;
+using FilePrepper.Tasks.WindowOps;
 
 var options = new AggregateOption
 {
@@ -622,7 +653,7 @@ var options = new FilterRowsOption
     {
         new()
         {
-            Column = "Age",
+            ColumnName = "Age",
             Operator = FilterOperator.GreaterThan,
             Value = "18"
         }
@@ -635,12 +666,13 @@ var options = new FilterRowsOption
 #### MergeTask
 
 ```csharp
+using FilePrepper.Tasks;
 using FilePrepper.Tasks.Merge;
 
 // Vertical merge (stack rows)
 var verticalOptions = new MergeOption
 {
-    InputPaths = new[] { "file1.csv", "file2.csv", "file3.csv" },
+    InputPaths = new List<string> { "file1.csv", "file2.csv", "file3.csv" },
     OutputPath = "merged.csv",
     MergeType = MergeType.Vertical
 };
@@ -648,13 +680,13 @@ var verticalOptions = new MergeOption
 // Horizontal merge (join)
 var horizontalOptions = new MergeOption
 {
-    InputPaths = new[] { "customers.csv", "orders.csv" },
+    InputPaths = new List<string> { "customers.csv", "orders.csv" },
     OutputPath = "joined.csv",
     MergeType = MergeType.Horizontal,
     JoinType = JoinType.Left,
-    JoinKeys = new List<JoinKey>
+    JoinKeyColumns = new List<ColumnIdentifier>
     {
-        new() { Name = "CustomerID" }
+        ColumnIdentifier.ByName("CustomerID")
     }
 };
 ```
@@ -667,6 +699,8 @@ var horizontalOptions = new MergeOption
 All tasks support error handling options:
 
 ```csharp
+using FilePrepper.Tasks.NormalizeData;
+
 var options = new NormalizeDataOption
 {
     InputPath = "data.csv",
@@ -685,6 +719,8 @@ var options = new NormalizeDataOption
 Options are validated before execution:
 
 ```csharp
+using FilePrepper.Tasks.NormalizeData;
+
 var options = new NormalizeDataOption
 {
     TargetColumns = new string[0]  // Invalid!
@@ -702,6 +738,7 @@ if (errors.Length > 0)
 
 Integrate with ASP.NET Core or other DI frameworks:
 
+<!-- not compiled: needs a web host -->
 ```csharp
 // Startup.cs or Program.cs
 services.AddTransient<NormalizeDataTask>();
@@ -739,6 +776,7 @@ public class DataProcessingService
 
 ## Azure Functions Example
 
+<!-- not compiled: needs the Azure Functions packages -->
 ```csharp
 using Microsoft.Azure.Functions.Worker;
 using Microsoft.Extensions.Logging;
@@ -817,13 +855,13 @@ public class DataProcessor
 
 ## Performance Considerations
 
-```csharp
-// For large files, consider:
+For large files, consider:
+
 1. Appropriate data types (Integer vs Decimal)
 2. Error handling strategy (IgnoreErrors vs fail fast)
 3. Memory availability (tasks load files into memory)
 4. Batch processing for very large datasets
-```
+
 
 ## Further Reading
 

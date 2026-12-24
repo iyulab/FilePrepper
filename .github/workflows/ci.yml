@@ -64,6 +64,10 @@ jobs:
     - name: Build
       run: dotnet build ${{ env.SOLUTION_PATH }} --configuration Release --no-restore
 
+    - name: Compile the documentation's snippets
+      if: matrix.os == 'ubuntu-latest'
+      run: python3 scripts/check-doc-snippets.py
+
     - name: Test
       # "Slow" holds the wall-clock bounds; a shared runner misses them without anything being wrong.
       run: dotnet test ${{ env.SOLUTION_PATH }} --no-build --configuration Release --verbosity normal --filter "Category!=Slow"

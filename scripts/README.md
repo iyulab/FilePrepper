@@ -4,6 +4,14 @@
 
 ## 📜 Available Scripts
 
+### check-doc-snippets.py
+
+README 와 `docs/` 의 C# 예제를 모두 라이브러리에 대고 컴파일하고, 문서 사이의 링크를 확인합니다(CI 가 매번 실행).
+
+```bash
+python3 scripts/check-doc-snippets.py
+```
+
 ### test-all.ps1
 
 전체 빌드 및 테스트를 수행하고 결과를 요약합니다.

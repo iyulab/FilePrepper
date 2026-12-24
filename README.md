@@ -7,7 +7,7 @@
 [![.NET Version](https://img.shields.io/badge/.NET-10.0-512BD4?logo=dotnet)](https://dotnet.microsoft.com/)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-A powerful .NET library and CLI tool for data preprocessing. Features a **Pipeline API** for efficient in-memory data transformations with 67-90% reduction in file I/O. Perfect for ML data preparation, ETL pipelines, and data analysis workflows.
+A powerful .NET library and CLI tool for data preprocessing. Features a **Pipeline API** for efficient in-memory data transformations: a chain of steps reads and writes a file once, not once per step. Perfect for ML data preparation, ETL pipelines, and data analysis workflows.
 
 ## 🚀 Quick Start
 
@@ -25,27 +25,28 @@ dotnet tool install -g fileprepper-cli
 
 ```csharp
 using FilePrepper.Pipeline;
+using FilePrepper.Tasks.NormalizeData;
 
 // CSV Processing: Only 2 file I/O operations (read + write)
-await DataPipeline
-    .FromCsvAsync("data.csv")
+var data = await DataPipeline.FromCsvAsync("data.csv");
+await data
+    .FilterRows(row => int.Parse(row["Age"]) >= 30)   // before Normalize: afterwards Age is 0 to 1
+    .FillMissing(columns: new[] { "Score" }, method: FillMethod.Mean)
     .Normalize(columns: new[] { "Age", "Salary", "Score" },
                method: NormalizationMethod.MinMax)
-    .FillMissing(columns: new[] { "Score" }, method: FillMethod.Mean)
-    .FilterRows(row => int.Parse(row["Age"]) >= 30)
     .ToCsvAsync("output.csv");
 
 // Multi-Format Support: Excel → Transform → JSON
-await DataPipeline
-    .FromExcelAsync("sales.xlsx")
+var sales = await DataPipeline.FromExcelAsync("sales.xlsx");
+await sales
     .AddColumn("Total", row =>
         (double.Parse(row["Price"]) * double.Parse(row["Quantity"])).ToString())
     .FilterRows(row => double.Parse(row["Total"]) >= 1000)
     .ToJsonAsync("high_value_sales.json");
 
 // Multi-File CSV Concatenation: Merge 33 files ⭐ NEW
-await DataPipeline
-    .ConcatCsvAsync("kemp-*.csv", "dataset/")
+var readings = await DataPipeline.ConcatCsvAsync("kemp-*.csv", "dataset/");
+await readings
     .ParseKoreanTime("Time", "ParsedTime")  // Korean time format ⭐ NEW
     .ExtractDateFeatures("ParsedTime", DateFeatures.Hour | DateFeatures.Minute)
     .ToCsvAsync("processed.csv");
@@ -144,11 +145,19 @@ fileprepper data-sampling -i large_dataset.csv -o sampled.csv \
 ```
 
 ```csharp
-// Pipeline API
-await DataPipeline
-    .FromCsvAsync("large_dataset.csv")
-    .Sample(10000, SamplingMethod.Random, seed: 42)
-    .ToCsvAsync("sampled.csv");
+using FilePrepper.Tasks;
+using FilePrepper.Tasks.DataSampling;
+using Microsoft.Extensions.Logging.Abstractions;
+
+var options = new DataSamplingOption
+{
+    InputPath = "large_dataset.csv",
+    OutputPath = "sampled.csv",
+    Method = SamplingMethod.Random,
+    SampleSize = 10000,
+    Seed = 42
+};
+await new DataSamplingTask(NullLogger<DataSamplingTask>.Instance).ExecuteAsync(new TaskContext(options));
 ```
 
 ### Merging X/Y Split Files (Features + Labels)
@@ -159,11 +168,12 @@ fileprepper merge -i X_train.csv Y_train.csv -o merged_train.csv --type Horizont
 ```
 
 ```csharp
-// Pipeline API
+using FilePrepper.Pipeline;
+
 var features = await DataPipeline.FromCsvAsync("X_train.csv");
 var labels = await DataPipeline.FromCsvAsync("Y_train.csv");
 await features
-    .Join(labels, JoinType.Full, leftKey: null, rightKey: null) // row-by-row join
+    .Join(labels, leftKey: "id", rightKey: "id", joinType: JoinType.Inner)
     .ToCsvAsync("merged_train.csv");
 ```
 
@@ -187,8 +197,8 @@ fileprepper clean -i external_export.csv -o cleaned.csv --strip-cr -s ','
 
 ```csharp
 // Pipeline API
-await DataPipeline
-    .FromCsvAsync("external_export.csv")
+var data = await DataPipeline.FromCsvAsync("external_export.csv");
+await data
     .StripCarriageReturn()
     .ToCsvAsync("cleaned.csv");
 ```
@@ -235,10 +245,11 @@ fileprepper window --input noisy_data.csv --output smoothed.csv \
 
 ```csharp
 using FilePrepper.Pipeline;
+using FilePrepper.Tasks.NormalizeData;
 
 // Single pipeline: Only 2 file I/O operations instead of 8!
-await DataPipeline
-    .FromCsvAsync("orders.csv")
+var orders = await DataPipeline.FromCsvAsync("orders.csv");
+await orders
     .AddColumn("Year", row => DateTime.Parse(row["OrderDate"]).Year.ToString())
     .AddColumn("Month", row => DateTime.Parse(row["OrderDate"]).Month.ToString())
     .Normalize(columns: new[] { "Revenue", "Quantity" },
@@ -246,7 +257,7 @@ await DataPipeline
     .FilterRows(row => int.Parse(row["Year"]) >= 2023)
     .ToCsvAsync("features.csv");
 
-// 67-90% reduction in file I/O compared to CLI approach!
+// Four CLI commands would open 8 files (one read and one write each); the pipeline opens 2.
 ```
 
 ### Format Conversion
@@ -294,25 +305,25 @@ dotnet add package FilePrepper
 
 ### ✨ Pipeline API (Recommended)
 
-**Benefits**: 67-90% reduction in file I/O, fluent API, in-memory processing
+**Benefits**: one read and one write however many steps are chained (*n* commands open 2*n* files), fluent API, in-memory processing
 
 ```csharp
 using FilePrepper.Pipeline;
 using FilePrepper.Tasks.NormalizeData;
 
 // Efficient: Only 2 file I/O operations (read + write)
-await DataPipeline
-    .FromCsvAsync("data.csv")
+var data = await DataPipeline.FromCsvAsync("data.csv");
+await data
+    .FilterRows(row => int.Parse(row["Age"]) >= 30)   // before Normalize: afterwards Age is 0 to 1
+    .FillMissing(columns: new[] { "Score" }, method: FillMethod.Mean)
     .Normalize(columns: new[] { "Age", "Salary", "Score" },
                method: NormalizationMethod.MinMax)
-    .FillMissing(columns: new[] { "Score" }, method: FillMethod.Mean)
-    .FilterRows(row => int.Parse(row["Age"]) >= 30)
     .AddColumn("ProcessedDate", _ => DateTime.Now.ToString())
     .ToCsvAsync("output.csv");
 
 // Or work in-memory without any file I/O
 var result = DataPipeline
-    .FromData(inMemoryData)
+    .FromData([new() { ["Age"] = "25", ["Salary"] = "50000" }, new() { ["Age"] = "30", ["Salary"] = "60000" }])
     .Normalize(columns: new[] { "Age", "Salary" },
                method: NormalizationMethod.MinMax)
     .ToDataFrame();  // Get immutable snapshot
@@ -322,8 +333,8 @@ var result = DataPipeline
 
 ```csharp
 // Chain multiple transformations
-var pipeline = await DataPipeline
-    .FromCsvAsync("sales.csv")
+var sales = await DataPipeline.FromCsvAsync("sales.csv");
+var pipeline = sales
     .RemoveColumns(new[] { "Debug", "TempCol" })
     .RenameColumn("OldName", "NewName")
     .AddColumn("Total", row =>
@@ -353,10 +364,10 @@ var data = new List<Dictionary<string, string>>
 
 var result = DataPipeline
     .FromData(data)
-    .Normalize(columns: new[] { "Age", "Salary" },
-               method: NormalizationMethod.MinMax)
     .AddColumn("Category", row =>
         int.Parse(row["Age"]) < 30 ? "Junior" : "Senior")
+    .Normalize(columns: new[] { "Age", "Salary" },
+               method: NormalizationMethod.MinMax)
     .ToDataFrame();
 
 // Access results directly
@@ -369,8 +380,9 @@ foreach (var row in result.Rows)
 ### Traditional Task API
 
 ```csharp
+using FilePrepper.Tasks;
 using FilePrepper.Tasks.NormalizeData;
-using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 var options = new NormalizeDataOption
 {
@@ -380,12 +392,12 @@ var options = new NormalizeDataOption
     Method = NormalizationMethod.MinMax
 };
 
-var task = new NormalizeDataTask(logger);
+var task = new NormalizeDataTask(NullLogger<NormalizeDataTask>.Instance);   // or an ILogger<NormalizeDataTask> of yours
 var context = new TaskContext(options);
 bool success = await task.ExecuteAsync(context);
 ```
 
-See [SDK Usage Guide](docs/SDK-Usage-Guide.md) for comprehensive examples and best practices.
+See the [API Reference](docs/API-Reference.md) for an example of every task.
 
 ## 📖 Documentation
 
@@ -399,7 +411,6 @@ See [SDK Usage Guide](docs/SDK-Usage-Guide.md) for comprehensive examples and be
 - **[Quick Start Guide](docs/Quick-Start.md)** - Get started with SDK in 5 minutes
 
 ### Advanced Features
-- **[Phase 2 Complete Guide](docs/FILEPREPPER_PHASE2_COMPLETE.md)** - Window operations, datetime, string, conditional features
 - **[Common Scenarios](docs/Common-Scenarios.md)** - Real-world use cases
 
 ### Use Cases

@@ -169,25 +169,26 @@ fileprepper normalize -i step2.csv -o step3.csv -c "Age,Salary" -m MinMax
 
 # Step 4: Convert to JSON
 fileprepper convert-format -i step3.csv -o final.json -t JSON
-# Total: 8 file I/O operations (4 reads + 4 writes)
+# 8 files opened (4 read + 4 written)
 ```
 
-### SDK Approach (Efficient - 67-90% Less I/O)
+### SDK Approach (One Read, One Write)
 
 Use the Pipeline API for in-memory processing:
 
 ```csharp
 using FilePrepper.Pipeline;
+using FilePrepper.Tasks.NormalizeData;
 
 // Same workflow with only 2 file I/O operations!
-await DataPipeline
-    .FromCsvAsync("raw.csv")
+var raw = await DataPipeline.FromCsvAsync("raw.csv");
+await raw
     .FillMissing(columns: new[] { "Age", "Salary" }, method: FillMethod.Mean)
     .FilterRows(row => int.Parse(row["Age"]) < 100)
     .Normalize(columns: new[] { "Age", "Salary" }, method: NormalizationMethod.MinMax)
     .ToCsvAsync("final.csv");  // Or .ToJson() for JSON output
 
-// 75% reduction in file I/O!
+// 2 files opened instead of 8. How much time that saves depends on the size of the file and on the steps.
 ```
 
 ### SDK Quick Examples
@@ -195,9 +196,10 @@ await DataPipeline
 **ML Feature Engineering**:
 ```csharp
 using FilePrepper.Pipeline;
+using FilePrepper.Tasks.NormalizeData;
 
-var result = await DataPipeline
-    .FromCsvAsync("data.csv")
+var data = await DataPipeline.FromCsvAsync("data.csv");
+var result = data
     .AddColumn("AgeGroup", row =>
         int.Parse(row["Age"]) < 30 ? "Young" : "Senior")
     .Normalize(columns: new[] { "Age", "Salary" },

@@ -12,7 +12,7 @@
     <!-- Package-Specific Metadata -->
     <PackageId>FilePrepper</PackageId>
     <Title>FilePrepper SDK</Title>
-    <Description>A powerful .NET library for data preprocessing. Provides Pipeline API for efficient in-memory data transformations with 67-90% reduction in file I/O. Perfect for ML, ETL, and data analysis workflows.</Description>
+    <Description>A powerful .NET library for data preprocessing. Provides Pipeline API for in-memory data transformations: a chain of steps reads and writes a file once. Perfect for ML, ETL, and data analysis workflows.</Description>
     <PackageTags>data-preprocessing;pipeline;etl;ml;sdk;csv;excel;data-transformation</PackageTags>
   </PropertyGroup>
 

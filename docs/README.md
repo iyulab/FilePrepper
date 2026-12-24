@@ -11,10 +11,6 @@ Complete documentation for FilePrepper - ML Data Preprocessing Tool.
 
 ### Advanced Usage
 - **[API Reference](API-Reference.md)** - Programmatic usage for .NET developers
-- **[Phase 2 Complete Guide](FILEPREPPER_PHASE2_COMPLETE.md)** - Window operations, datetime, string, conditional features ⭐
-- **[Publishing Guide](Publishing.md)** - NuGet publishing instructions
-
-### Project Management
 
 ## 📦 Installation
 
@@ -55,15 +51,6 @@ fileprepper <command> --help    # Command-specific help
 fileprepper -v                  # Detailed version info
 ```
 
-## 📋 Archive
-
-Historical and release-specific documentation is available in the [archive/](archive/) directory:
-
-- **Release Notes** - Version-specific release information
-- **Test Reports** - Historical test status reports
-- **Migration Guides** - Migration and refactoring documentation
-- **Project Summaries** - Detailed project status snapshots
-
 ## 🔗 External Links
 
 - **Main README**: [../README.md](../README.md)
@@ -81,15 +68,7 @@ docs/
 ├── Quick-Start.md              # 5-minute getting started
 ├── CLI-Guide.md                # Complete command reference
 ├── Common-Scenarios.md         # Real-world examples
-├── API-Reference.md            # Programmatic usage
-├── Publishing.md               # Publishing guide
-└── archive/                    # Historical documentation
-    ├── RELEASE_NOTES_v0.4.0.md
-    ├── RELEASE_CHECKLIST_v0.4.0.md
-    ├── TEST_STATUS.md
-    ├── MIGRATION_COMPLETE_2025-01-04.md
-    ├── PROJECT_SUMMARY.md
-    └── CLEANUP_SUMMARY.md
+└── API-Reference.md            # Programmatic usage
 ```
 
 ## 🤝 Contributing to Documentation
