@@ -2,7 +2,6 @@ using System.CommandLine;
 using FilePrepper.Tasks;
 using FilePrepper.Tasks.RemoveColumns;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
 using Spectre.Console;
 
 namespace FilePrepper.CLI.Commands;
@@ -36,7 +35,7 @@ public class RemoveColumnsCommand : BaseCommand
                 result.AddError("Give '--columns', '--where' or both: nothing says which columns to remove.");
         });
 
-        this.SetAction(async (parseResult) =>
+        Runs(async (parseResult) =>
         {
             var encoding = parseResult.GetValue(CommonOptions.Encoding) ?? "auto";
             var skipRows = parseResult.GetValue(CommonOptions.SkipRows);
@@ -47,7 +46,6 @@ public class RemoveColumnsCommand : BaseCommand
                 parseResult.GetValue(_columnsOption) ?? [],
                 parseResult.GetValue(_whereOption) ?? [],
                 parseResult.GetValue(_report.ReportOnly),
-                _report.WantsJson(parseResult),
                 parseResult.GetValue(_ignoreMissingOption),
                 parseResult.GetValue(CommonOptions.HasHeader),
                 parseResult.GetValue(CommonOptions.IgnoreErrors),
@@ -57,7 +55,7 @@ public class RemoveColumnsCommand : BaseCommand
         });
     }
 
-    private async Task<int> ExecuteAsync(string inputPath, string outputPath, string[] columns, string[] where, bool reportOnly, bool json, bool ignoreMissing,
+    private async Task<int> ExecuteAsync(string inputPath, string outputPath, string[] columns, string[] where, bool reportOnly, bool ignoreMissing,
         bool hasHeader, bool ignoreErrors, bool verbose, string encoding, int skipRows)
     {
         try
@@ -76,28 +74,18 @@ public class RemoveColumnsCommand : BaseCommand
                 SkipRows = skipRows
             };
 
-            if (json)
-            {
-                var reporting = new RemoveColumnsTask(NullLogger<RemoveColumnsTask>.Instance);
-                if (!await reporting.ExecuteAsync(new TaskContext(options)))
-                {
-                    DisplayError("Failed to find the columns");
-                    return ExitCodes.Error;
-                }
-
-                ColumnReportOptions.WriteJson(reporting.Report!, reporting.NamedColumns!.NotInTheInput);
-                return ExitCodes.Success;
-            }
-
             return await RunWithStatusAsync("Removing columns...", async ctx =>
                 {
                     var taskLogger = LoggerFactory.CreateLogger<RemoveColumnsTask>();
                     var task = new RemoveColumnsTask(taskLogger);
                     var taskContext = new TaskContext(options);
 
-                    var success = await task.ExecuteAsync(taskContext);
+                    var success = await RunTaskAsync(task, taskContext);
                     if (success && reportOnly)
                     {
+                        if (ReportsAsJson(task.Report))
+                            return ExitCodes.Success;
+
                         // The report is what this run is for, so --quiet (which turns off the commentary) does not turn it off.
                         var found = task.Report!.Columns;
                         AnsiConsole.MarkupLine(found.Count == 0

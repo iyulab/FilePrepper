@@ -20,10 +20,10 @@ public class DropDuplicatesCommand : BaseCommand
         _inputOption = new Option<string>("--input", new[] { "-i" }) { Description = "Input file path", Required = true };
         _outputOption = new Option<string>("--output", new[] { "-o" }) { Description = "Output file path", Required = true };
         _keepFirstOption = new Option<bool>("--keep-first") { Description = "Keep first occurrence of duplicates", DefaultValueFactory = _ => true };
-        _subsetOnlyOption = new Option<bool>("--subset-only") { Description = "Check duplicates only on specified columns", DefaultValueFactory = _ => false };
+        _subsetOnlyOption = new Option<bool>("--subset-only") { Description = "Require --columns, rather than compare whole rows without it", DefaultValueFactory = _ => false };
         _columnsOption = new Option<string[]?>("--columns", new[] { "-c" })
         {
-            Description = "Columns to check for duplicates",
+            Description = "Columns to compare rows by (default: every column)",
             CustomParser = result => result.Tokens.Count > 0 ? ListOption.Split(result) : null
         };
 
@@ -33,7 +33,7 @@ public class DropDuplicatesCommand : BaseCommand
         Add(_subsetOnlyOption);
         Add(_columnsOption);
 
-        this.SetAction(async (parseResult) =>
+        Runs(async (parseResult) =>
         {
             var encoding = parseResult.GetValue(CommonOptions.Encoding) ?? "auto";
             var skipRows = parseResult.GetValue(CommonOptions.SkipRows);
@@ -82,7 +82,7 @@ public class DropDuplicatesCommand : BaseCommand
                     var task = new DropDuplicatesTask(taskLogger);
                     var taskContext = new TaskContext(options);
 
-                    var success = await task.ExecuteAsync(taskContext);
+                    var success = await RunTaskAsync(task, taskContext);
                     if (success)
                     {
                         DisplaySuccess($"Duplicates removed: {outputPath}");

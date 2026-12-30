@@ -1,4 +1,5 @@
 using FilePrepper.Pipeline;
+using FilePrepper.Utils;
 
 namespace FilePrepper.Tasks.WindowOps;
 
@@ -12,32 +13,80 @@ public class WindowTask : BaseTask<WindowOption>
     protected override bool TakesColumnPatterns => true;
 
     protected override IEnumerable<string> GetRequiredColumns() =>
-        Options.Type == WindowType.Resample && !string.IsNullOrEmpty(Options.TimeColumn)
-            ? [.. Options.TargetColumns ?? [], Options.TimeColumn]
-            : Options.TargetColumns ?? [];
+        string.IsNullOrEmpty(Options.TimeColumn)
+            ? [.. Options.TargetColumns ?? [], .. Options.GroupByColumns]
+            : [.. Options.TargetColumns ?? [], .. Options.GroupByColumns, Options.TimeColumn];
 
-    protected override async Task<List<Dictionary<string, string>>> ProcessRecordsAsync(
-        List<Dictionary<string, string>> records)
+    /// <summary>A rolling window needs the rows it covers; a resampled one is of rows that may be anywhere in the file.</summary>
+    protected override bool WorksRowByRow => Options.Type == WindowType.Rolling;
+
+    protected override RowWork PlanRows(IReadOnlyList<string> headers, IEnumerable<Dictionary<string, string>> rows)
+    {
+        SayWhatIsDone();
+        _logger.LogInformation("  Window size: {Size} rows", Options.WindowSize);
+        _logger.LogInformation("  Output suffix: {Suffix}", Options.OutputSuffix);
+
+        var windows = ColumnsNamed(Options.TargetColumns)
+            .Select(column => new RollingWindow(column, column + Options.OutputSuffix, Options.WindowSize, Options.Offset)).ToList();
+        HeaderNames.RefuseTaken(windows.Select(window => window.Output), headers, "Give another suffix.");
+        var lastTimes = new Dictionary<string, (string Text, double? Number, DateTime Date)>(StringComparer.Ordinal);
+        var read = 0L;
+        return new RowWork([.. headers, .. windows.Select(window => window.Output)], row =>
+        {
+            read++;
+            var group = RowKey.Of(Options.GroupByColumns.Select(column => row.GetValueOrDefault(column, string.Empty)));
+            if (!string.IsNullOrEmpty(Options.TimeColumn))
+                RefuseGoingBack(lastTimes, group, row.GetValueOrDefault(Options.TimeColumn, string.Empty), read);
+            foreach (var window in windows)
+                row[window.Output] = window.Next(group, row.GetValueOrDefault(window.Column), Options.Method);
+            return row;
+        }, () =>
+        {
+            foreach (var window in windows.Where(window => read > 0 && !window.HadANumber))
+                WarnOfNoNumbers(window.Column, window.Output);
+            _logger.LogInformation("✓ Processed {InputCount} rows", read);
+        });
+    }
+
+    /// <summary>A window of the rows before a row is of the past only when the rows stand in the order of time.</summary>
+    private void RefuseGoingBack(Dictionary<string, (string Text, double? Number, DateTime Date)> lastTimes, string group, string text, long row)
+    {
+        var date = default(DateTime);
+        double? number = NumberText.TryParse(text, out var read) ? read : null;
+        if (number is null && !DateText.TryParse(text, out date))
+            throw new InvalidOperationException($"Data row {row} has no readable time in column '{Options.TimeColumn}' ('{text}'), so the order of the rows cannot be checked.");
+        if (lastTimes.TryGetValue(group, out var last))
+        {
+            if (last.Number is null != number is null)
+                throw new InvalidOperationException($"Column '{Options.TimeColumn}' holds both numbers and dates ('{last.Text}', then '{text}' in data row {row}), so the order of the rows cannot be checked.");
+            if (number is { } now ? now < last.Number : date < last.Date)
+                throw new InvalidOperationException(
+                    $"Data row {row} ('{text}') is earlier than the row before it{(Options.GroupByColumns.Length > 0 ? " in its group" : "")} ('{last.Text}'). A rolling window reads the rows in the file's order: "
+                    + $"sort the file by '{Options.TimeColumn}'{(Options.GroupByColumns.Length > 0 ? "" : ", or name the columns that tell its series apart (--group-by)")}.");
+        }
+
+        lastTimes[group] = (text, number, date);
+    }
+
+    private void WarnOfNoNumbers(string column, string output) => _logger.LogWarning(
+        "Column '{Column}' has no numeric value to aggregate, so '{Output}' is empty in every row (is the name right, and is the column numeric?)",
+        column, output);
+
+    private void SayWhatIsDone()
     {
         _logger.LogInformation("Starting Window operation: {Type}", Options.Type);
         _logger.LogInformation("  Aggregation method: {Method}", Options.Method);
         _logger.LogInformation("  Target columns: {Columns}", string.Join(", ", Options.TargetColumns ?? Array.Empty<string>()));
+    }
 
-        if (Options.Type == WindowType.Resample)
-        {
-            WarnOfRowsWithoutATime(records);
-        }
+    protected override Task<List<Dictionary<string, string>>> ProcessRecordsAsync(List<Dictionary<string, string>> records) =>
+        WorksRowByRow ? base.ProcessRecordsAsync(records) : Task.FromResult(Resample(records));
 
-        // Create DataPipeline from records
-        var pipeline = DataPipeline.FromData(records);
-
-        // Apply window operation based on type
-        DataPipeline result = Options.Type switch
-        {
-            WindowType.Resample => ApplyResample(pipeline),
-            WindowType.Rolling => ApplyRolling(pipeline),
-            _ => throw new ArgumentException($"Unknown window type: {Options.Type}")
-        };
+    private List<Dictionary<string, string>> Resample(List<Dictionary<string, string>> records)
+    {
+        SayWhatIsDone();
+        WarnOfRowsWithoutATime(records);
+        var result = ApplyResample(DataPipeline.FromData(records));
 
         // Convert back to records. Every record carries every column of the result: the writer takes its header from the
         // records, and a resampled window that had no value for a column left the key out, so a column empty in the
@@ -56,22 +105,16 @@ public class WindowTask : BaseTask<WindowOption>
                 $"None of the {records.Count} row(s) has a time in column '{Options.TimeColumn}' that can be read, so there is no window to resample.");
         }
 
-        var outputColumn = (string column) => Options.Type == WindowType.Rolling ? column + Options.OutputSuffix : column;
         foreach (var column in ColumnsNamed(Options.TargetColumns))
         {
-            var name = outputColumn(column);
-            if (processedRecords.Count > 0 && processedRecords.All(record => string.IsNullOrEmpty(record.GetValueOrDefault(name))))
-            {
-                _logger.LogWarning(
-                    "Column '{Column}' has no numeric value to aggregate, so '{Output}' is empty in every row (is the name right, and is the column numeric?)",
-                    column, name);
-            }
+            if (processedRecords.Count > 0 && processedRecords.All(record => string.IsNullOrEmpty(record.GetValueOrDefault(column))))
+                WarnOfNoNumbers(column, column);
         }
 
         _logger.LogInformation("✓ Processed {InputCount} rows → {OutputCount} rows",
             records.Count, processedRecords.Count);
 
-        return await Task.FromResult(processedRecords);
+        return processedRecords;
     }
 
     /// <summary>
@@ -115,20 +158,8 @@ public class WindowTask : BaseTask<WindowOption>
             Options.TimeColumn!,
             Options.Window!,
             Options.Method,
-            [.. ColumnsNamed(Options.TargetColumns)]
-        );
-    }
-
-    private DataPipeline ApplyRolling(DataPipeline pipeline)
-    {
-        _logger.LogInformation("  Window size: {Size} rows", Options.WindowSize);
-        _logger.LogInformation("  Output suffix: {Suffix}", Options.OutputSuffix);
-
-        return pipeline.Rolling(
-            Options.WindowSize,
-            Options.Method,
             [.. ColumnsNamed(Options.TargetColumns)],
-            Options.OutputSuffix
+            Options.GroupByColumns
         );
     }
 }

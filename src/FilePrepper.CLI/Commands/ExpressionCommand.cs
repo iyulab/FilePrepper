@@ -36,7 +36,7 @@ public class ExpressionCommand : BaseCommand
         Add(_removeSourceOption);
 
         // Set the handler
-        this.SetAction(async (parseResult) =>
+        Runs(async (parseResult) =>
         {
             var inputPath = parseResult.GetValue(_inputOption)!;
             var outputPath = parseResult.GetValue(_outputOption)!;
@@ -134,7 +134,7 @@ public class ExpressionCommand : BaseCommand
                     }
 
                     ctx.Status("Computing column expressions...");
-                    var success = await task.ExecuteAsync(taskContext);
+                    var success = await RunTaskAsync(task, taskContext);
 
                     if (success)
                     {

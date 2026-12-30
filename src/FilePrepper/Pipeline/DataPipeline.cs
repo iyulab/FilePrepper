@@ -19,7 +19,7 @@ public class DataPipeline
     private readonly List<Dictionary<string, string>> _rows;
     private readonly List<string> _columnNames;
 
-    private DataPipeline(IEnumerable<Dictionary<string, string>> rows, IEnumerable<string> columnNames)
+    internal DataPipeline(IEnumerable<Dictionary<string, string>> rows, IEnumerable<string> columnNames)
     {
         _rows = rows.ToList();
         _columnNames = columnNames.ToList();
@@ -60,7 +60,8 @@ public class DataPipeline
     }
 
     /// <summary>
-    /// Create pipeline from in-memory data
+    /// Create pipeline from in-memory data. The columns are those of all the rows, in the order they are met; a row without one has an empty
+    /// cell there. The pipeline changes the rows it is given in place.
     /// </summary>
     public static DataPipeline FromData(IEnumerable<Dictionary<string, string>> data)
     {
@@ -70,7 +71,14 @@ public class DataPipeline
             return new DataPipeline(Enumerable.Empty<Dictionary<string, string>>(), Enumerable.Empty<string>());
         }
 
-        var columns = dataList.First().Keys.ToList();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var columns = new List<string>();
+        foreach (var name in dataList.SelectMany(row => row.Keys))
+        {
+            if (seen.Add(name))
+                columns.Add(name);
+        }
+
         return new DataPipeline(dataList, columns);
     }
 
@@ -228,6 +236,7 @@ public class DataPipeline
     /// <param name="sourceColumnName">Name for source tracking column (default: "SourceFile")</param>
     /// <param name="encoding">File encoding name, or "auto" to auto-detect (default: "auto" — handles UTF-8/BOM/CP949/EUC-KR)</param>
     /// <returns>DataPipeline with concatenated data from all matching files</returns>
+    /// <exception cref="ArgumentException">The files have a column of the name of the source column.</exception>
     public static async Task<DataPipeline> ConcatCsvAsync(
         string pattern,
         string? directory = null,
@@ -253,6 +262,9 @@ public class DataPipeline
 
         var allRows = new List<Dictionary<string, string>>();
         List<string>? headers = null;
+        List<string> dataHeaders = [];
+        // A name the caller chose that is taken: said as it is everywhere in the pipeline, not as a file that could not be read.
+        string? taken = null;
 
         foreach (var filePath in files)
         {
@@ -271,22 +283,21 @@ public class DataPipeline
                 // First file: establish schema
                 if (headers == null)
                 {
-                    headers = new List<string>(currentHeaders);  // Create copy, not reference
-
-                    // Add source column to headers if requested
-                    if (addSourceColumn && !headers.Contains(sourceColumnName))
-                    {
-                        headers.Add(sourceColumnName);
-                    }
+                    string[] added = addSourceColumn ? [sourceColumnName] : [];
+                    taken = HeaderNames.Taken(added, currentHeaders, "Give the source column another name.");
+                    if (taken is not null)
+                        throw new ArgumentException(taken, nameof(sourceColumnName));
+                    dataHeaders = currentHeaders;
+                    headers = [.. currentHeaders, .. added];
                 }
                 else
                 {
                     // Subsequent files: validate headers match
-                    if (!currentHeaders.SequenceEqual(headers.Where(h => h != sourceColumnName)))
+                    if (!currentHeaders.SequenceEqual(dataHeaders))
                     {
                         throw new InvalidOperationException(
                             $"Header mismatch in file '{fileName}'. " +
-                            $"Expected: [{string.Join(", ", headers.Where(h => h != sourceColumnName))}], " +
+                            $"Expected: [{string.Join(", ", dataHeaders)}], " +
                             $"Found: [{string.Join(", ", currentHeaders)}]");
                     }
                 }
@@ -311,7 +322,7 @@ public class DataPipeline
                     allRows.Add(row);
                 }
             }
-            catch (Exception ex) when (ex is not InvalidOperationException)
+            catch (Exception ex) when (ex is not InvalidOperationException && taken is null)
             {
                 throw new InvalidOperationException(
                     $"Error reading file '{fileName}': {ex.Message}", ex);
@@ -330,6 +341,7 @@ public class DataPipeline
     /// <param name="metadataOptions">Options for metadata extraction from filenames</param>
     /// <param name="encoding">File encoding name, or "auto" to auto-detect (default: "auto" — handles UTF-8/BOM/CP949/EUC-KR)</param>
     /// <returns>DataPipeline with concatenated data and extracted metadata columns</returns>
+    /// <exception cref="ArgumentException">The files have a column of the name of a metadata column.</exception>
     /// <example>
     /// // Extract date from sensor-2021.09.06.csv, sensor-2021.09.07.csv
     /// var data = await DataPipeline.ConcatCsvAsync(
@@ -360,6 +372,9 @@ public class DataPipeline
 
         var allRows = new List<Dictionary<string, string>>();
         List<string>? headers = null;
+        List<string> dataHeaders = [];
+        // A name the caller chose that is taken: said as it is everywhere in the pipeline, not as a file that could not be read.
+        string? taken = null;
         var metadataHeaders = new List<string>();
 
         // Build metadata headers based on options
@@ -416,12 +431,14 @@ public class DataPipeline
 
                 if (headers == null)
                 {
-                    headers = new List<string>(currentHeaders);
-                    headers.AddRange(metadataHeaders);
+                    taken = HeaderNames.Taken(metadataHeaders, currentHeaders, "Give the metadata columns other names.");
+                    if (taken is not null)
+                        throw new ArgumentException(taken, nameof(metadataOptions));
+                    dataHeaders = currentHeaders;
+                    headers = [.. currentHeaders, .. metadataHeaders];
                 }
                 else
                 {
-                    var dataHeaders = headers.Where(h => !metadataHeaders.Contains(h)).ToList();
                     if (!currentHeaders.SequenceEqual(dataHeaders))
                     {
                         throw new InvalidOperationException(
@@ -449,7 +466,7 @@ public class DataPipeline
                     allRows.Add(row);
                 }
             }
-            catch (Exception ex) when (ex is not InvalidOperationException)
+            catch (Exception ex) when (ex is not InvalidOperationException && taken is null)
             {
                 throw new InvalidOperationException(
                     $"Error reading file '{fileName}': {ex.Message}", ex);
@@ -632,6 +649,7 @@ public class DataPipeline
     /// </summary>
     public DataPipeline RemoveColumns(params string[] columnNames)
     {
+        RefuseMissing(columnNames, nameof(columnNames));
         foreach (var colName in columnNames)
         {
             _columnNames.Remove(colName);
@@ -647,8 +665,14 @@ public class DataPipeline
     /// <summary>
     /// Rename a column
     /// </summary>
+    /// <exception cref="ArgumentException">Another column has the new name.</exception>
     public DataPipeline RenameColumn(string oldName, string newName)
     {
+        RefuseMissing([oldName], nameof(oldName));
+        if (oldName == newName)
+            return this;
+        RefuseTaken([newName], "Rename or remove that column first.", nameof(newName));
+
         var index = _columnNames.IndexOf(oldName);
         if (index >= 0)
         {
@@ -670,10 +694,10 @@ public class DataPipeline
     /// <summary>
     /// Filter rows by predicate
     /// </summary>
+    /// <returns>New DataPipeline with rows of its own: changing it leaves this one as it is</returns>
     public DataPipeline FilterRows(Func<Dictionary<string, string>, bool> predicate)
     {
-        var filteredRows = _rows.Where(predicate).ToList();
-        return new DataPipeline(filteredRows, _columnNames);
+        return new DataPipeline(CopiesOf(_rows.Where(predicate)), _columnNames);
     }
 
     /// <summary>
@@ -744,47 +768,64 @@ public class DataPipeline
             processedRows.Reverse();
         }
 
-        return new DataPipeline(processedRows, _columnNames);
+        return new DataPipeline(CopiesOf(processedRows), _columnNames);
     }
 
     /// <summary>
-    /// Normalize numeric columns (Min-Max or Z-Score)
+    /// Normalize numeric columns in place. A cell that is not a number stays as it is.
     /// </summary>
+    /// <param name="columns">Columns to normalize.</param>
+    /// <param name="method">Min-max, z-score (the deviation divides by n) or robust (distance from the median in interquartile ranges).</param>
+    /// <param name="minValue">What the least value becomes; for <see cref="NormalizationMethod.MinMax"/>.</param>
+    /// <param name="maxValue">What the greatest value becomes; for <see cref="NormalizationMethod.MinMax"/>.</param>
+    /// <returns>DataPipeline for chaining</returns>
+    /// <exception cref="InvalidOperationException">The method is <see cref="NormalizationMethod.Robust"/> and a column's interquartile range is zero.</exception>
     public DataPipeline Normalize(string[] columns, NormalizationMethod method, double minValue = 0, double maxValue = 1)
     {
-        var stats = CalculateColumnStats(columns);
+        RefuseMissing(columns, nameof(columns));
 
+        // Every column is read before any is changed, and once however often it is named.
+        var scales = columns.Distinct(StringComparer.Ordinal).Select(column => (column, scale: ScaleOf(column, method, minValue, maxValue))).ToList();
         foreach (var row in _rows)
         {
-            foreach (var col in columns)
+            foreach (var (column, scale) in scales)
             {
-                if (!row.TryGetValue(col, out var valueStr) || !NumberText.TryParse(valueStr, out var value))
-                {
-                    continue;
-                }
-
-                var (min, max, mean, stdDev) = stats[col];
-                double normalized;
-
-                if (method == NormalizationMethod.MinMax)
-                {
-                    var range = max - min;
-                    normalized = Math.Abs(range) < 1e-12
-                        ? minValue
-                        : ((value - min) / range) * (maxValue - minValue) + minValue;
-                }
-                else // ZScore
-                {
-                    normalized = Math.Abs(stdDev) < 1e-12
-                        ? mean
-                        : (value - mean) / stdDev;
-                }
-
-                row[col] = NumberText.Format(normalized);
+                if (row.TryGetValue(column, out var text) && NumberText.TryParse(text, out var value))
+                    row[column] = NumberText.Format(scale(value));
             }
         }
 
         return this;
+    }
+
+    private Func<double, double> ScaleOf(string column, NormalizationMethod method, double low, double high)
+    {
+        var values = GetColumnValues(column).Where(text => NumberText.TryParse(text, out _)).Select(NumberText.Parse).ToList();
+        if (values.Count == 0)
+            return value => value;
+
+        switch (method)
+        {
+            case NormalizationMethod.MinMax:
+                var (min, range) = (values.Min(), values.Max() - values.Min());
+                return value => range == 0 ? low : (value - min) / range * (high - low) + low;
+            case NormalizationMethod.ZScore:
+                var (mean, deviation) = (values.Average(), MathUtils.CalculateStandardDeviation(values));
+                return value => deviation == 0 ? 0 : (value - mean) / deviation;
+            case NormalizationMethod.Robust:
+                var stats = SpreadOf(column);
+                return value => (value - stats.Median) / stats.IQR;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(method), method, "Not a normalization method.");
+        }
+    }
+
+    /// <summary>The statistics of a column for <see cref="NormalizationMethod.Robust"/>, which divides by its interquartile range.</summary>
+    private ColumnStatistics SpreadOf(string column)
+    {
+        var stats = GetStatistics(column);
+        return stats.IQR != 0 ? stats : throw new InvalidOperationException(
+            $"Cannot apply Robust normalization: column '{column}' has zero IQR (Q1 = Q3 = {stats.Q1})");
     }
 
     /// <summary>
@@ -802,6 +843,7 @@ public class DataPipeline
             throw new ArgumentException("FillMethod.Constant needs the constant to write.", nameof(constantValue));
         if (!Enum.IsDefined(method))
             throw new ArgumentOutOfRangeException(nameof(method), method, "Not a fill method.");
+        RefuseMissing(columns, nameof(columns));
 
         foreach (var col in columns)
         {
@@ -905,14 +947,17 @@ public class DataPipeline
     }
 
     /// <summary>
-    /// Parse DateTime column from string format
+    /// Parse DateTime column from string format. A cell that is not written so stays as it is.
     /// </summary>
     /// <param name="columnName">Column to parse</param>
     /// <param name="format">DateTime format (e.g., "yyyy-MM-dd HH:mm", "yyyy-MM-dd")</param>
     /// <param name="outputFormat">Output format (default: ISO 8601 "yyyy-MM-dd HH:mm:ss")</param>
+    /// <param name="unread">Told how many cells were not read, when there are any.</param>
     /// <returns>DataPipeline for chaining</returns>
-    public DataPipeline ParseDateTime(string columnName, string format, string outputFormat = "yyyy-MM-dd HH:mm:ss")
+    public DataPipeline ParseDateTime(string columnName, string format, string outputFormat = "yyyy-MM-dd HH:mm:ss", Action<UnreadCells>? unread = null)
     {
+        RefuseMissing([columnName], nameof(columnName));
+        var notRead = new UnreadTally(columnName);
         foreach (var row in _rows)
         {
             if (row.TryGetValue(columnName, out var valueStr) && !string.IsNullOrWhiteSpace(valueStr))
@@ -921,24 +966,33 @@ public class DataPipeline
                 {
                     row[columnName] = DateText.Format(dt, outputFormat);
                 }
+                else
+                {
+                    notRead.Add(valueStr);
+                }
             }
         }
 
+        notRead.Tell(unread);
         return this;
     }
 
     /// <summary>
-    /// Parse Korean time format (오전/오후 H:mm:ss) to DateTime
+    /// Parse Korean time format (오전/오후 H:mm:ss) to DateTime. A cell that is not such a time gives an empty one.
     /// </summary>
     /// <param name="columnName">Source column with Korean time string</param>
     /// <param name="targetColumnName">Target column for parsed DateTime</param>
     /// <param name="baseDate">Base date to use (default: 2000-01-01)</param>
+    /// <param name="unread">Told how many cells were not read, when there are any.</param>
     /// <returns>DataPipeline for chaining</returns>
     public DataPipeline ParseKoreanTime(
         string columnName,
         string targetColumnName,
-        DateTime? baseDate = null)
+        DateTime? baseDate = null,
+        Action<UnreadCells>? unread = null)
     {
+        RefuseMissing([columnName], nameof(columnName));
+        var notRead = new UnreadTally(columnName);
         var baseDt = baseDate ?? new DateTime(2000, 1, 1);
 
         // Add target column if not exists
@@ -951,16 +1005,10 @@ public class DataPipeline
         {
             if (row.TryGetValue(columnName, out var timeStr) && !string.IsNullOrWhiteSpace(timeStr))
             {
-                try
-                {
-                    var dt = ParseKoreanTimeString(timeStr.Trim(), baseDt);
-                    row[targetColumnName] = DateText.Format(dt);
-                }
-                catch (FormatException)
-                {
-                    // Leave empty or keep original - depending on requirements
-                    row[targetColumnName] = string.Empty;
-                }
+                var read = TryParseKoreanTime(timeStr.Trim(), baseDt, out var time);
+                if (!read)
+                    notRead.Add(timeStr);
+                row[targetColumnName] = read ? DateText.Format(time) : string.Empty;
             }
             else
             {
@@ -968,98 +1016,81 @@ public class DataPipeline
             }
         }
 
+        notRead.Tell(unread);
         return this;
     }
 
-    /// <summary>
-    /// Parse Korean time string to DateTime
-    /// </summary>
-    private static DateTime ParseKoreanTimeString(string timeStr, DateTime baseDate)
+    /// <summary>Reads <c>오전 9:01:18</c>: the half of the day, then hours, minutes and seconds.</summary>
+    private static bool TryParseKoreanTime(string text, DateTime day, out DateTime time)
     {
-        int hour, minute, second;
+        time = default;
+        var afternoon = text.StartsWith("오후", StringComparison.Ordinal);
+        if (!afternoon && !text.StartsWith("오전", StringComparison.Ordinal))
+            return false;
 
-        if (timeStr.StartsWith("오전", StringComparison.Ordinal))  // AM
+        var parts = text[2..].Split(':');
+        var numbers = new int[3];
+        if (parts.Length != 3)
+            return false;
+        for (var i = 0; i < 3; i++)
         {
-            var timePart = timeStr.Substring(2).Trim();  // "9:01:18"
-            var parts = timePart.Split(':');
-
-            if (parts.Length != 3)
-            {
-                throw new FormatException(
-                    $"Invalid Korean time format: '{timeStr}'. Expected format: '오전 H:mm:ss' or '오후 H:mm:ss'");
-            }
-
-            hour = int.Parse(parts[0]);
-            minute = int.Parse(parts[1]);
-            second = int.Parse(parts[2]);
-
-            // 12 AM = midnight (00:00)
-            if (hour == 12)
-            {
-                hour = 0;
-            }
-        }
-        else if (timeStr.StartsWith("오후", StringComparison.Ordinal))  // PM
-        {
-            var timePart = timeStr.Substring(2).Trim();  // "2:15:30"
-            var parts = timePart.Split(':');
-
-            if (parts.Length != 3)
-            {
-                throw new FormatException(
-                    $"Invalid Korean time format: '{timeStr}'. Expected format: '오전 H:mm:ss' or '오후 H:mm:ss'");
-            }
-
-            hour = int.Parse(parts[0]);
-            minute = int.Parse(parts[1]);
-            second = int.Parse(parts[2]);
-
-            // 12 PM = noon (12:00), other PM hours add 12
-            if (hour != 12)
-            {
-                hour += 12;
-            }
-        }
-        else
-        {
-            throw new FormatException(
-                $"Invalid Korean time format: '{timeStr}'. Must start with '오전' (AM) or '오후' (PM)");
+            if (!int.TryParse(parts[i], NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite, CultureInfo.InvariantCulture, out numbers[i]))
+                return false;
         }
 
-        return new DateTime(baseDate.Year, baseDate.Month, baseDate.Day, hour, minute, second);
+        // A half day has no 13 o'clock, in the morning as little as in the afternoon.
+        var (hour, minute, second) = (numbers[0], numbers[1], numbers[2]);
+        if (hour > 12 || minute > 59 || second > 59)
+            return false;
+        // 12 in the morning is midnight, 12 in the afternoon is noon.
+        hour = (hour == 12 ? 0 : hour) + (afternoon ? 12 : 0);
+
+        time = day.Date.Add(new TimeSpan(hour, minute, second));
+        return true;
     }
 
     /// <summary>
-    /// Parse Excel numeric date to DateTime
+    /// Parse Excel numeric date to DateTime. A cell that is not a number, or one no date has, stays as it is.
     /// </summary>
     /// <param name="columnName">Column containing Excel numeric dates</param>
-    /// <param name="outputFormat">Output format (default: ISO 8601 "yyyy-MM-dd HH:mm:ss")</param>
+    /// <param name="outputFormat">Output format (default: "yyyy-MM-dd")</param>
+    /// <param name="unread">Told how many cells were not read, when there are any.</param>
     /// <returns>DataPipeline for chaining</returns>
-    public DataPipeline ParseExcelDate(string columnName, string outputFormat = "yyyy-MM-dd")
+    public DataPipeline ParseExcelDate(string columnName, string outputFormat = "yyyy-MM-dd", Action<UnreadCells>? unread = null)
     {
+        RefuseMissing([columnName], nameof(columnName));
+        var notRead = new UnreadTally(columnName);
         var excelEpoch = new DateTime(1899, 12, 30); // Excel date origin
+        // The days from it to the first date there is, and to the end of the last.
+        var (first, end) = ((DateTime.MinValue - excelEpoch).TotalDays, (DateTime.MaxValue.Date - excelEpoch).TotalDays + 1);
 
         foreach (var row in _rows)
         {
-            if (row.TryGetValue(columnName, out var valueStr) && NumberText.TryParse(valueStr, out var excelDate))
-            {
-                var dt = excelEpoch.AddDays(excelDate);
-                row[columnName] = DateText.Format(dt, outputFormat);
-            }
+            if (!row.TryGetValue(columnName, out var valueStr) || string.IsNullOrWhiteSpace(valueStr))
+                continue;
+            if (NumberText.TryParse(valueStr, out var excelDate) && excelDate >= first && excelDate < end)
+                row[columnName] = DateText.Format(excelEpoch.AddDays(excelDate), outputFormat);
+            else
+                notRead.Add(valueStr);
         }
 
+        notRead.Tell(unread);
         return this;
     }
 
     /// <summary>
-    /// Extract date/time features from DateTime column
+    /// Extract date/time features from DateTime column. The features of a cell that is not a date are empty.
     /// </summary>
     /// <param name="columnName">DateTime column to extract from</param>
     /// <param name="features">Features to extract (flags)</param>
-    /// <param name="removeOriginal">Remove original DateTime column (default: false)</param>
+    /// <param name="removeOriginal">Remove original DateTime column, the cells that are not dates with it (default: false)</param>
+    /// <param name="unread">Told how many cells were not read, when there are any.</param>
     /// <returns>DataPipeline for chaining</returns>
-    public DataPipeline ExtractDateFeatures(string columnName, DateFeatures features, bool removeOriginal = false)
+    /// <exception cref="ArgumentException">The table has a column of the name of one of the features.</exception>
+    public DataPipeline ExtractDateFeatures(string columnName, DateFeatures features, bool removeOriginal = false, Action<UnreadCells>? unread = null)
     {
+        RefuseMissing([columnName], nameof(columnName));
+        var notRead = new UnreadTally(columnName);
         var newColumns = new List<string>();
 
         if (features.HasFlag(DateFeatures.Year)) newColumns.Add($"{columnName}_Year");
@@ -1072,14 +1103,8 @@ public class DataPipeline
         if (features.HasFlag(DateFeatures.WeekOfYear)) newColumns.Add($"{columnName}_WeekOfYear");
         if (features.HasFlag(DateFeatures.Quarter)) newColumns.Add($"{columnName}_Quarter");
 
-        // Add new columns to column names
-        foreach (var col in newColumns)
-        {
-            if (!_columnNames.Contains(col))
-            {
-                _columnNames.Add(col);
-            }
-        }
+        RefuseTaken(newColumns, "Rename or remove that column first.", nameof(columnName));
+        _columnNames.AddRange(newColumns);
 
         foreach (var row in _rows)
         {
@@ -1099,7 +1124,13 @@ public class DataPipeline
                     row[$"{columnName}_WeekOfYear"] = DateText.WeekOfYear(dt).ToString(CultureInfo.InvariantCulture);
                 }
             }
+            else if (!string.IsNullOrWhiteSpace(valueStr))
+            {
+                notRead.Add(valueStr);
+            }
         }
+
+        notRead.Tell(unread);
 
         if (removeOriginal)
         {
@@ -1268,10 +1299,10 @@ public class DataPipeline
     /// </summary>
     /// <param name="column">Column name to normalize</param>
     /// <param name="method">Normalization method (ZScore, MinMax, or Robust)</param>
-    /// <param name="outputColumn">Optional output column name (default: {column}_normalized)</param>
+    /// <param name="outputColumn">Optional output column name (default: {column}_normalized, which must be free). A column named here is written over.</param>
     /// <returns>New DataPipeline with normalized column added</returns>
     /// <exception cref="ArgumentException">Thrown when column doesn't exist</exception>
-    /// <exception cref="InvalidOperationException">Thrown when normalization cannot be performed (e.g., constant column)</exception>
+    /// <exception cref="InvalidOperationException">Thrown when the range (MinMax) or the interquartile range (Robust) is zero. A column of one value has the z-score 0</exception>
     public DataPipeline Normalize(
         string column,
         NormalizationMethod method,
@@ -1286,25 +1317,20 @@ public class DataPipeline
 
         var stats = GetStatistics(column);
         var outCol = outputColumn ?? $"{column}_normalized";
+        if (outputColumn is null)
+            RefuseTaken([outCol], "Name the output column.", nameof(outputColumn));
 
         // Validate normalization feasibility
-        if (method == NormalizationMethod.ZScore && stats.Std == 0)
-        {
-            throw new InvalidOperationException(
-                $"Cannot apply Z-Score normalization: column '{column}' has zero standard deviation (constant values)");
-        }
-
         if (method == NormalizationMethod.MinMax && stats.Min == stats.Max)
         {
             throw new InvalidOperationException(
                 $"Cannot apply Min-Max normalization: column '{column}' has constant values (min = max = {stats.Min})");
         }
 
-        if (method == NormalizationMethod.Robust && stats.IQR == 0)
-        {
-            throw new InvalidOperationException(
-                $"Cannot apply Robust normalization: column '{column}' has zero IQR (Q1 = Q3 = {stats.Q1})");
-        }
+        if (method == NormalizationMethod.Robust)
+            SpreadOf(column);
+
+        var zScore = ScaleOf(column, NormalizationMethod.ZScore, 0, 1);
 
         // Create normalized rows
         var newRows = new List<Dictionary<string, string>>();
@@ -1319,7 +1345,7 @@ public class DataPipeline
             {
                 var normalized = method switch
                 {
-                    NormalizationMethod.ZScore => (value - stats.Mean) / stats.Std,
+                    NormalizationMethod.ZScore => zScore(value),
                     NormalizationMethod.MinMax => (value - stats.Min) / (stats.Max - stats.Min),
                     NormalizationMethod.Robust => (value - stats.Median) / stats.IQR,
                     _ => throw new NotImplementedException($"Normalization method {method} is not implemented")
@@ -1336,7 +1362,7 @@ public class DataPipeline
             newRows.Add(newRow);
         }
 
-        return FromData(newRows);
+        return new DataPipeline(newRows, _columnNames.Contains(outCol) ? _columnNames : [.. _columnNames, outCol]);
     }
 
     /// <summary>
@@ -1458,6 +1484,13 @@ public class DataPipeline
             }
         }
 
+        var repeated = Tasks.Unpivot.UnpivotOption.RepeatedNames(baseColumns, indexColumn, valueColumns).ToList();
+        if (repeated.Count > 0)
+        {
+            throw new ArgumentException(
+                $"The result would have two columns named '{repeated[0]}': the base, index and value columns need names of their own", nameof(valueColumns));
+        }
+
         // Build output column names
         var outputColumnNames = new List<string>();
         outputColumnNames.AddRange(baseColumns);
@@ -1497,7 +1530,7 @@ public class DataPipeline
                     var allEmpty = valueColumns.All(vc =>
                     {
                         var value = unpivotedRow.GetValueOrDefault(vc, string.Empty);
-                        return string.IsNullOrWhiteSpace(value) || value == "0";
+                        return string.IsNullOrWhiteSpace(value);
                     });
 
                     if (allEmpty)
@@ -1551,17 +1584,29 @@ public class DataPipeline
     /// <param name="window">Window size (e.g., "5T" = 5 minutes, "1H" = 1 hour, "1D" = 1 day)</param>
     /// <param name="method">Aggregation method (Mean, Min, Max, Sum, Count, Std)</param>
     /// <param name="targetColumns">Columns to aggregate (numeric columns only)</param>
+    /// <param name="groupByColumns">The columns that say which series a row belongs to: each has its own windows, and they come first in the result. None for one series</param>
     /// <returns>New DataPipeline with aggregated rows</returns>
-    public DataPipeline Resample(string timeColumn, string window, AggregationMethod method, string[] targetColumns)
+    public DataPipeline Resample(string timeColumn, string window, AggregationMethod method, string[] targetColumns, string[]? groupByColumns = null)
     {
+        groupByColumns = [.. (groupByColumns ?? []).Distinct(StringComparer.Ordinal)];
+        RefuseMissing(groupByColumns, nameof(groupByColumns));
+        if (groupByColumns.FirstOrDefault(column => column == timeColumn || targetColumns.Contains(column)) is { } twice)
+            throw new ArgumentException($"'{twice}' tells the series apart and cannot be the time or aggregated as well.", nameof(groupByColumns));
+        targetColumns = [.. targetColumns.Distinct(StringComparer.Ordinal)];
+        RefuseMissing([timeColumn], nameof(timeColumn));
+        RefuseMissing(targetColumns, nameof(targetColumns));
+        if (targetColumns.Contains(timeColumn))
+            throw new ArgumentException($"'{timeColumn}' holds the start of the window in the result and cannot be aggregated as well.", nameof(targetColumns));
+
         // Parse window specification (e.g., "5T" = 5 minutes)
         if (!ResampleWindow.TryParse(window, out var windowSpan, out var windowError))
         {
             throw new ArgumentException(windowError, nameof(window));
         }
 
-        // Group rows by time windows
-        var timeGroups = new Dictionary<DateTime, List<Dictionary<string, string>>>();
+        // Group rows by series, in the order they first appear, and time window
+        var seriesOf = new Dictionary<string, int>(StringComparer.Ordinal);
+        var timeGroups = new Dictionary<(int Series, DateTime Start), List<Dictionary<string, string>>>();
 
         foreach (var row in _rows)
         {
@@ -1574,23 +1619,23 @@ public class DataPipeline
             var ticks = dt.Ticks / windowSpan.Ticks;
             var windowStart = new DateTime(ticks * windowSpan.Ticks);
 
-            if (!timeGroups.ContainsKey(windowStart))
-            {
-                timeGroups[windowStart] = new List<Dictionary<string, string>>();
-            }
+            var key = RowKey.Of(groupByColumns.Select(column => row.GetValueOrDefault(column, string.Empty)));
+            if (!seriesOf.TryGetValue(key, out var series))
+                seriesOf.Add(key, series = seriesOf.Count);
 
-            timeGroups[windowStart].Add(row);
+            if (!timeGroups.TryGetValue((series, windowStart), out var members))
+                timeGroups.Add((series, windowStart), members = []);
+
+            members.Add(row);
         }
 
         // Aggregate each group
         var aggregatedRows = new List<Dictionary<string, string>>();
 
-        foreach (var (windowStart, groupRows) in timeGroups.OrderBy(kvp => kvp.Key))
+        foreach (var ((_, windowStart), groupRows) in timeGroups.OrderBy(kvp => kvp.Key))
         {
-            var aggregatedRow = new Dictionary<string, string>
-            {
-                [timeColumn] = DateText.Format(windowStart)
-            };
+            var aggregatedRow = groupByColumns.ToDictionary(column => column, column => groupRows[0].GetValueOrDefault(column, string.Empty));
+            aggregatedRow[timeColumn] = DateText.Format(windowStart);
 
             foreach (var col in targetColumns)
             {
@@ -1609,67 +1654,46 @@ public class DataPipeline
             aggregatedRows.Add(aggregatedRow);
         }
 
-        // Create new column names (time column + target columns)
-        var newColumnNames = new List<string> { timeColumn };
-        newColumnNames.AddRange(targetColumns);
-
-        return new DataPipeline(aggregatedRows, newColumnNames);
+        return new DataPipeline(aggregatedRows, [.. groupByColumns, timeColumn, .. targetColumns]);
     }
 
     /// <summary>
-    /// Apply rolling window aggregation over rows
+    /// Apply rolling window aggregation over rows, in the order they stand
     /// </summary>
     /// <param name="windowSize">Number of rows in the rolling window</param>
     /// <param name="method">Aggregation method (Mean, Min, Max, Sum, Count, Std)</param>
     /// <param name="targetColumns">Columns to aggregate (numeric columns only)</param>
     /// <param name="outputSuffix">Suffix to add to output column names (default: "_rolling")</param>
+    /// <param name="groupByColumns">The columns that say which series a row belongs to: a window covers rows of its own only. None for one series</param>
+    /// <param name="offset">How many rows before its row a window ends: 0 has the row itself in it, 1 leaves it out</param>
     /// <returns>DataPipeline with new rolling aggregation columns added</returns>
-    public DataPipeline Rolling(int windowSize, AggregationMethod method, string[] targetColumns, string? outputSuffix = "_rolling")
+    /// <exception cref="ArgumentException">The window is empty, or the table has a column of the name of a new one.</exception>
+    public DataPipeline Rolling(int windowSize, AggregationMethod method, string[] targetColumns, string? outputSuffix = "_rolling",
+        string[]? groupByColumns = null, int offset = 0)
     {
         if (windowSize < 1)
         {
             throw new ArgumentException("Window size must be at least 1.", nameof(windowSize));
         }
 
+        ArgumentOutOfRangeException.ThrowIfNegative(offset);
+        groupByColumns ??= [];
+        RefuseMissing(groupByColumns, nameof(groupByColumns));
+
         outputSuffix ??= "_rolling";
 
-        // Add new column names
+        targetColumns = [.. targetColumns.Distinct(StringComparer.Ordinal)];
+        RefuseMissing(targetColumns, nameof(targetColumns));
         var newColumns = targetColumns.Select(col => $"{col}{outputSuffix}").ToList();
-        foreach (var col in newColumns)
+        RefuseTaken(newColumns, "Give another suffix.", nameof(outputSuffix));
+        _columnNames.AddRange(newColumns);
+
+        var windows = targetColumns.Zip(newColumns, (column, output) => new RollingWindow(column, output, windowSize, offset)).ToList();
+        foreach (var row in _rows)
         {
-            if (!_columnNames.Contains(col))
-            {
-                _columnNames.Add(col);
-            }
-        }
-
-        // Process each row with rolling window
-        for (int i = 0; i < _rows.Count; i++)
-        {
-            var row = _rows[i];
-
-            foreach (var col in targetColumns)
-            {
-                var windowStart = Math.Max(0, i - windowSize + 1);
-                var windowEnd = i + 1;
-
-                var values = _rows
-                    .Skip(windowStart)
-                    .Take(windowEnd - windowStart)
-                    .Select(r => r.TryGetValue(col, out var v) ? v : string.Empty)
-                    .Where(v => !string.IsNullOrWhiteSpace(v) && NumberText.TryParse(v, out _))
-                    .Select(NumberText.Parse)
-                    .ToList();
-
-                if (values.Any())
-                {
-                    row[$"{col}{outputSuffix}"] = NumberText.Format(CalculateAggregation(values, method));
-                }
-                else
-                {
-                    row[$"{col}{outputSuffix}"] = string.Empty;
-                }
-            }
+            var group = RowKey.Of(groupByColumns.Select(column => row.GetValueOrDefault(column, string.Empty)));
+            foreach (var window in windows)
+                row[window.Output] = window.Next(group, row.GetValueOrDefault(window.Column), method);
         }
 
         return this;
@@ -1788,34 +1812,47 @@ public class DataPipeline
 
     #region Helper Methods
 
-    private Dictionary<string, (double min, double max, double mean, double stdDev)> CalculateColumnStats(string[] columns)
+    // Most steps change the rows in place, so a pipeline made beside this one needs rows of its own.
+    private static IEnumerable<Dictionary<string, string>> CopiesOf(IEnumerable<Dictionary<string, string>> rows) =>
+        rows.Select(row => new Dictionary<string, string>(row));
+
+    /// <summary>Counts the cells a step could not read, to say it once for the column.</summary>
+    private sealed class UnreadTally(string column)
     {
-        var stats = new Dictionary<string, (double, double, double, double)>();
+        private int _count;
+        private string _first = string.Empty;
 
-        foreach (var col in columns)
+        public void Add(string cell)
         {
-            var values = _rows
-                .Select(row => row.TryGetValue(col, out var v) ? v : string.Empty)
-                .Where(v => NumberText.TryParse(v, out _))
-                .Select(NumberText.Parse)
-                .ToList();
-
-            if (!values.Any())
-            {
-                stats[col] = (0, 0, 0, 0);
-                continue;
-            }
-
-            var min = values.Min();
-            var max = values.Max();
-            var mean = values.Average();
-            var variance = values.Average(v => Math.Pow(v - mean, 2));
-            var stdDev = Math.Sqrt(variance);
-
-            stats[col] = (min, max, mean, stdDev);
+            if (_count++ == 0)
+                _first = cell;
         }
 
-        return stats;
+        public void Tell(Action<UnreadCells>? listener)
+        {
+            if (_count > 0)
+                listener?.Invoke(new UnreadCells(column, _count, _first));
+        }
+    }
+
+    /// <summary>Throws when the table does not have one of <paramref name="columns"/>. A table made of no rows has no columns to be known by.</summary>
+    private void RefuseMissing(IEnumerable<string> columns, string parameter)
+    {
+        if (_columnNames.Count == 0 && _rows.Count == 0)
+            return;
+        var missing = columns.Where(column => !_columnNames.Contains(column)).Distinct(StringComparer.Ordinal).ToList();
+        if (missing.Count > 0)
+        {
+            throw new ArgumentException(
+                $"Column {string.Join(", ", missing.Select(column => $"'{column}'"))} not found. Available columns: {string.Join(", ", _columnNames)}", parameter);
+        }
+    }
+
+    /// <summary>Throws when a column about to be made has the name of one of the table's, which it would be written over.</summary>
+    private void RefuseTaken(IEnumerable<string> made, string remedy, string parameter)
+    {
+        if (HeaderNames.Taken(made, _columnNames, remedy) is { } message)
+            throw new ArgumentException(message, parameter);
     }
 
     private static double CalculateMedian(List<double> values)

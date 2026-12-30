@@ -23,11 +23,47 @@ Every command takes these:
 | `--verbose` | `-v` | Enable verbose output | false |
 | `--encoding` | - | File encoding (auto, utf-8, cp949, euc-kr) | auto |
 | `--skip-rows` | - | Number of rows to skip before header | 0 |
+| `--json` | - | Write what was read, written and warned of as one JSON document, and nothing else | false |
 | `--quiet` | `-q` | Suppress non-error output | false |
 
 Input and output are `-i, --input` and `-o, --output` on every command (`merge` and `merge-asof` take several input files).
 
 An option that takes a list (`--columns a,b`) may also be given more than once (`--columns a --columns b`); every occurrence counts, in the order given.
+
+### The answer as JSON
+
+For a script or an agent that has to tell a run that did its work from one that only ended well, `--json` makes any command answer with one document on the standard output:
+
+```bash
+fileprepper extract-date -i orders.csv -o dated.csv -e "day:Year" --ignore-errors --json
+```
+
+```json
+{
+  "command": "extract-date",
+  "succeeded": true,
+  "exitCode": 0,
+  "inputs": [ { "path": "orders.csv", "rows": 3, "columns": [ "day", "x" ] } ],
+  "output": {
+    "path": "dated.csv",
+    "rows": 3,
+    "columns": [ { "name": "day", "empty": 0 }, { "name": "x", "empty": 1 }, { "name": "day_Year", "empty": 1 } ]
+  },
+  "columnsAdded": [ "day_Year" ],
+  "columnsRemoved": [],
+  "namesNotInTheInput": [],
+  "report": null,
+  "warnings": [ { "count": 1, "messages": [ "Failed to parse date value 'nonsense' for column day" ] } ],
+  "errors": []
+}
+```
+
+- `empty` counts the cells of a column that are empty or only white space: a new column that is mostly empty was made from cells the command could not read.
+- `rows` of an input is `null` when the command stopped before the end of the file. An input it did not come to is not in the list.
+- `warnings` has one entry for each kind of warning, with how many there were and the first ten different ones.
+- A run that fails answers in the same shape, with `succeeded` false, the reasons in `errors` and, unless a file was written, `output` null. So do arguments that cannot be read.
+- `report` is the answer of `--report-only` (`remove-columns`, `remove-constants`), and `namesNotInTheInput` the names `--ignore-missing` skipped.
+- The document is ASCII, with other characters as `\uXXXX`. With `--verbose` the log goes to the standard error.
 
 ### Columns by pattern
 
@@ -224,8 +260,8 @@ fileprepper drop-duplicates --input <input> --output <output> [options]
 | Option | Description |
 |--------|-------------|
 | `--keep-first` | Keep first occurrence of duplicates |
-| `--subset-only` | Check duplicates only on specified columns |
-| `-c`, `--columns` `<columns>` | Columns to check for duplicates |
+| `--subset-only` | Require --columns, rather than compare whole rows without it |
+| `-c`, `--columns` `<columns>` | Columns to compare rows by (default: every column) |
 
 #### replace
 
@@ -252,7 +288,6 @@ fileprepper remove-constants --input <input> --report-only [--json]
 |--------|-------------|
 | `-t`, `--threshold` `<threshold>` | Remove columns whose distinct values / rows is at or below this (0.0 = exact constants only, 0.01 = at most 1% distinct values) [default: 0] |
 | `--report-only` | Say which columns would be removed and why, and write no file |
-| `--json` | With --report-only: write the report as JSON |
 
 #### clean
 
@@ -301,7 +336,7 @@ fileprepper remove-columns --input <input> --where "missing>0.5" --report-only [
 
 `--where` takes `missing` (the share of the rows whose cell is empty or only white space, from 0 to 1; a text such as `NA` is a value) and `distinct` (how many different texts, an empty cell being one) with `>`, `>=`, `<`, `<=` or `=`. Several conditions (`"missing>0.5,distinct<=3"`) must all hold; `--columns` beside them adds its own columns. Quote a condition: `<` and `>` redirect in a shell.
 
-`--report-only` gives the columns with the reason for each (`named`, or the conditions). As JSON (ASCII, other characters as `\uXXXX`), here and for `remove-constants` (`constant`, `low-variety`):
+`--report-only` gives the columns with the reason for each (`named`, or the conditions). With `--json` it is the `report` of the document, here and for `remove-constants` (`constant`, `low-variety`):
 
 ```json
 {
@@ -309,8 +344,7 @@ fileprepper remove-columns --input <input> --where "missing>0.5" --report-only [
   "inputColumnCount": 5,
   "columns": [
     { "column": "gone", "reason": "missing>0.5", "distinct": 3, "missing": 0.75 }
-  ],
-  "notInTheInput": []
+  ]
 }
 ```
 
@@ -395,13 +429,13 @@ fileprepper merge-asof --input <input> --output <output> --left-on <left-on> --r
 Sample data from the input file
 
 ```bash
-fileprepper data-sampling --input <input> --output <output> --method <method> --size <size> [options]
+fileprepper data-sampling --input <input> --output <output> --method <method> [options]
 ```
 
 | Option | Description |
 |--------|-------------|
 | `-m`, `--method` `<method>` | Sampling method (Random/Systematic/Stratified) (required) |
-| `-s`, `--size` `<size>` | Sample size (ratio 0-1 or absolute count) (required) |
+| `-s`, `--size` `<size>` | Sample size: a share of the rows below 1, or their number; not used by Systematic |
 | `--seed` `<seed>` | Random seed for reproducibility |
 | `--stratify` `<stratify>` | Column for stratified sampling |
 | `--interval` `<interval>` | Interval for systematic sampling |
@@ -519,7 +553,7 @@ fileprepper create-lag-features --input <input> --output <output> --group-by <gr
 
 | Option | Description |
 |--------|-------------|
-| `-g`, `--group-by` `<group-by>` | Column to group by (e.g., Part Number, Entity ID) (required) |
+| `-g`, `--group-by` `<group-by>` | Columns to group by, comma-separated (e.g., Part Number, Entity ID) (required) |
 | `-t`, `--time-column` `<time-column>` | Column representing time/sequence for sorting within groups (numbers if all values are numbers, dates if all are dates, else text); not in the output unless it is also a keep column (required) |
 | `-l`, `--lag-columns` `<lag-columns>` | Comma-separated list of columns to create lag features from (required) |
 | `-p`, `--lag-periods` `<lag-periods>` | Comma-separated list of lag periods in rows, not time units (e.g., 1,2,3) (required) |
@@ -540,10 +574,19 @@ fileprepper window --input <input> --output <output> --type <type> --columns <co
 | `-t`, `--type` `<type>` | Window type: resample (time-based) or rolling (row-based) (required) |
 | `-m`, `--method` `<method>` | Aggregation method: mean, min, max, sum, count, std, var, median, first, last [default: mean] |
 | `-c`, `--columns` `<columns>` | Target columns to aggregate (comma-separated) (required) |
-| `-tc`, `--time-column` `<time-column>` | Time column for resample (required for resample type) |
+| `-tc`, `--time-column` `<time-column>` | Time column (required for resample). For rolling it is optional: a row earlier than the one before it in its group is then refused |
 | `-w`, `--window` `<window>` | Window size for resample: a whole number and an upper-case unit, e.g., '5T' (5 minutes), '1H' (1 hour), '1D' (1 day) |
 | `-ws`, `--window-size` `<window-size>` | Window size in rows for rolling aggregation [default: 3] |
 | `-s`, `--suffix` `<suffix>` | Suffix for rolling aggregation output columns [default: _rolling] |
+| `--offset` `<offset>` | For rolling: how many rows before its row a window ends. 0 includes the row itself, 1 leaves it out (for a feature made of the column to predict) [default: 0] |
+| `-g`, `--group-by` `<group-by>` | Columns that tell the series of the table apart (comma-separated): a window covers rows of its own group only |
+
+A rolling window reads the rows in the file's order. In a table of several series name the columns that tell them apart, or a window at the start of one
+covers the end of another. The mean of the three rows before each, within its store and item, and refused if the days are out of order:
+
+```bash
+fileprepper window -i sales.csv -o out.csv -t rolling -m mean -c sales -ws 3 --offset 1 -g store,item -tc day
+```
 
 ## Advanced Usage
 

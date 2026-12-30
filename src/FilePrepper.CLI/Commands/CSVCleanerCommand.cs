@@ -44,7 +44,7 @@ public class CSVCleanerCommand : BaseCommand
         Add(_stripCrOption);
 
         // Set the handler
-        this.SetAction(async (parseResult) =>
+        Runs(async (parseResult) =>
         {
             var inputPath = parseResult.GetValue(_inputOption)!;
             var outputPath = parseResult.GetValue(_outputOption)!;
@@ -119,7 +119,7 @@ public class CSVCleanerCommand : BaseCommand
                     }
 
                     ctx.Status("Removing thousand separators...");
-                    var success = await task.ExecuteAsync(taskContext);
+                    var success = await RunTaskAsync(task, taskContext);
 
                     if (success)
                     {

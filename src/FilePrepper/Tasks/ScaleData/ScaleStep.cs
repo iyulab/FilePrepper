@@ -16,8 +16,11 @@ internal sealed class NumberRange
 
     public double Mean => _sum / Count;
 
-    /// <summary>The population's standard deviation, once the numbers were gone through a second time with <see cref="AddDistance"/>.</summary>
-    public double Deviation => Math.Sqrt(_squares / Count);
+    /// <summary>
+    /// The population's standard deviation, once the numbers were gone through a second time with <see cref="AddDistance"/>. One value has
+    /// none, whatever rounding puts between it and the mean.
+    /// </summary>
+    public double Deviation => Min == Max ? 0 : Math.Sqrt(_squares / Count);
 
     public void Add(double number)
     {

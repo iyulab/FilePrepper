@@ -20,6 +20,8 @@ public class WindowCommand : BaseCommand
     private readonly Option<string?> _windowOption;
     private readonly Option<int> _windowSizeOption;
     private readonly Option<string> _suffixOption;
+    private readonly Option<string[]> _groupByOption;
+    private readonly Option<int> _offsetOption;
 
     public WindowCommand(ILoggerFactory loggerFactory)
         : base("window", "Apply window operations (resample or rolling aggregations)", loggerFactory)
@@ -36,7 +38,7 @@ public class WindowCommand : BaseCommand
         _columnsOption = new Option<string[]>("--columns", new[] { "-c" }) { Description = "Target columns to aggregate (comma-separated)", CustomParser = result => ListOption.Split(result), Required = true };
 
         // Resample-specific options
-        _timeColumnOption = new Option<string?>("--time-column", new[] { "-tc" }) { Description = "Time column for resample (required for resample type)" };
+        _timeColumnOption = new Option<string?>("--time-column", new[] { "-tc" }) { Description = "Time column (required for resample). For rolling it is optional: a row earlier than the one before it in its group is then refused" };
 
         _windowOption = new Option<string?>("--window", new[] { "-w" }) { Description = "Window size for resample: a whole number and an upper-case unit, e.g., '5T' (5 minutes), '1H' (1 hour), '1D' (1 day)" };
 
@@ -44,6 +46,10 @@ public class WindowCommand : BaseCommand
         _windowSizeOption = new Option<int>("--window-size", new[] { "-ws" }) { Description = "Window size in rows for rolling aggregation", DefaultValueFactory = _ => 3 };
 
         _suffixOption = new Option<string>("--suffix", new[] { "-s" }) { Description = "Suffix for rolling aggregation output columns", DefaultValueFactory = _ => "_rolling" };
+
+        _offsetOption = new Option<int>("--offset") { Description = "For rolling: how many rows before its row a window ends. 0 includes the row itself, 1 leaves it out (for a feature made of the column to predict)", DefaultValueFactory = _ => 0 };
+
+        _groupByOption = new Option<string[]>("--group-by", new[] { "-g" }) { Description = "Columns that tell the series of the table apart (comma-separated): a window covers rows of its own group only", CustomParser = result => ListOption.Split(result) };
 
         // Add all options
         Add(_inputOption);
@@ -55,9 +61,11 @@ public class WindowCommand : BaseCommand
         Add(_windowOption);
         Add(_windowSizeOption);
         Add(_suffixOption);
+        Add(_offsetOption);
+        Add(_groupByOption);
 
         // Set the handler
-        this.SetAction(async (parseResult) =>
+        Runs(async (parseResult) =>
         {
             var inputPath = parseResult.GetValue(_inputOption)!;
             var outputPath = parseResult.GetValue(_outputOption)!;
@@ -68,6 +76,8 @@ public class WindowCommand : BaseCommand
             var window = parseResult.GetValue(_windowOption);
             var windowSize = parseResult.GetValue(_windowSizeOption);
             var suffix = parseResult.GetValue(_suffixOption)!;
+            var offset = parseResult.GetValue(_offsetOption);
+            var groupBy = parseResult.GetValue(_groupByOption) ?? [];
             var hasHeader = parseResult.GetValue(CommonOptions.HasHeader);
             var ignoreErrors = parseResult.GetValue(CommonOptions.IgnoreErrors);
             var verbose = parseResult.GetValue(CommonOptions.Verbose);
@@ -75,14 +85,14 @@ public class WindowCommand : BaseCommand
             var skipRows = parseResult.GetValue(CommonOptions.SkipRows);
 
             return await ExecuteAsync(
-                inputPath, outputPath, type, method, columns, timeColumn, window, windowSize, suffix,
+                inputPath, outputPath, type, method, columns, timeColumn, window, windowSize, suffix, offset, groupBy,
                 hasHeader, ignoreErrors, verbose, encoding, skipRows);
         });
     }
 
     private async Task<int> ExecuteAsync(
         string inputPath, string outputPath, string type, string method, string[] columns,
-        string? timeColumn, string? window, int windowSize, string suffix,
+        string? timeColumn, string? window, int windowSize, string suffix, int offset, string[] groupBy,
         bool hasHeader, bool ignoreErrors, bool verbose, string encoding, int skipRows)
     {
         try
@@ -106,13 +116,13 @@ public class WindowCommand : BaseCommand
             {
                 if (string.IsNullOrEmpty(timeColumn))
                 {
-                    AnsiConsole.MarkupLine("[red]Error: --time-column is required for resample operation[/]");
+                    DisplayError("--time-column is required for resample operation");
                     return 1;
                 }
 
                 if (string.IsNullOrEmpty(window))
                 {
-                    AnsiConsole.MarkupLine("[red]Error: --window is required for resample operation[/]");
+                    DisplayError("--window is required for resample operation");
                     return 1;
                 }
             }
@@ -129,6 +139,8 @@ public class WindowCommand : BaseCommand
                 Window = window,
                 WindowSize = windowSize,
                 OutputSuffix = suffix,
+                Offset = offset,
+                GroupByColumns = groupBy,
                 HasHeader = hasHeader,
                 IgnoreErrors = ignoreErrors,
                 Encoding = encoding,
@@ -141,7 +153,7 @@ public class WindowCommand : BaseCommand
             {
                 foreach (var error in validationErrors)
                 {
-                    AnsiConsole.MarkupLine($"[red]Validation error: {error}[/]");
+                    DisplayError($"Validation error: {error}");
                 }
                 return 1;
             }
@@ -151,7 +163,7 @@ public class WindowCommand : BaseCommand
             var task = new WindowTask(taskLogger);
             var taskContext = new TaskContext(options);
 
-            bool success = await task.ExecuteAsync(taskContext);
+            bool success = await RunTaskAsync(task, taskContext);
 
             if (success)
             {
@@ -160,15 +172,13 @@ public class WindowCommand : BaseCommand
             }
             else
             {
-                AnsiConsole.MarkupLine("[red]✗ Window operation failed[/]");
+                DisplayError("Window operation failed");
                 return 1;
             }
         }
         catch (Exception ex)
         {
-            Logger.LogError(ex, "Error executing window command");
-            AnsiConsole.MarkupLine($"[red]Error: {ex.Message}[/]");
-            return 1;
+            return HandleError(ex);
         }
     }
 }

@@ -28,7 +28,7 @@ public class SplitListCommand : BaseCommand
         Add(_outputOption);
         Add(_columnsOption);
 
-        this.SetAction(async (parseResult) =>
+        Runs(async (parseResult) =>
         {
             var encoding = parseResult.GetValue(CommonOptions.Encoding) ?? "auto";
             var skipRows = parseResult.GetValue(CommonOptions.SkipRows);
@@ -63,7 +63,7 @@ public class SplitListCommand : BaseCommand
             return await RunWithStatusAsync("Splitting list columns...", async ctx =>
                 {
                     var task = new SplitListTask(LoggerFactory.CreateLogger<SplitListTask>());
-                    var success = await task.ExecuteAsync(new TaskContext(options));
+                    var success = await RunTaskAsync(task, new TaskContext(options));
                     if (success)
                     {
                         DisplaySuccess($"List columns split: {outputPath}");

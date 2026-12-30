@@ -4,7 +4,7 @@ namespace FilePrepper.Tasks.Explode;
 
 /// <summary>
 /// Turns list columns (a list per cell, as JSON text) into one row per element — see
-/// <see cref="ListColumns.Explode"/>.
+/// <see cref="ListColumns"/>.
 /// </summary>
 public class ExplodeTask : BaseTask<ExplodeOption>
 {
@@ -12,12 +12,21 @@ public class ExplodeTask : BaseTask<ExplodeOption>
     {
     }
 
-    protected override Task<List<Dictionary<string, string>>> ProcessRecordsAsync(
-        List<Dictionary<string, string>> records)
+    protected override bool WorksRowByRow => true;
+
+    protected override RowWork PlanRows(IReadOnlyList<string> headers, IEnumerable<Dictionary<string, string>> rows)
     {
-        var exploded = ListColumns.Explode(records, _originalHeaders, Options.Columns);
-        _logger.LogInformation("Explode complete: {InputRows} rows → {OutputRows} rows", records.Count, exploded.Count);
-        return Task.FromResult(exploded);
+        var (read, made) = (0, 0L);
+        IEnumerable<Dictionary<string, string>> Make(Dictionary<string, string> record)
+        {
+            foreach (var row in ListColumns.Explode(record, Options.Columns, read++))
+            {
+                made++;
+                yield return row;
+            }
+        }
+
+        return new RowWork(headers, Make, () => _logger.LogInformation("Explode complete: {InputRows} rows → {OutputRows} rows", read, made));
     }
 
     protected override string[] ValidateTaskSpecific(TaskContext context)

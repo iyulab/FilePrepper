@@ -25,7 +25,7 @@ public class RenameColumnsCommand : BaseCommand
         Add(_mappingsOption);
         Add(_ignoreMissingOption);
 
-        this.SetAction(async (parseResult) =>
+        Runs(async (parseResult) =>
         {
             var encoding = parseResult.GetValue(CommonOptions.Encoding) ?? "auto";
             var skipRows = parseResult.GetValue(CommonOptions.SkipRows);
@@ -95,7 +95,7 @@ public class RenameColumnsCommand : BaseCommand
                     var task = new RenameColumnsTask(taskLogger);
                     var taskContext = new TaskContext(options);
 
-                    var success = await task.ExecuteAsync(taskContext);
+                    var success = await RunTaskAsync(task, taskContext);
                     if (success)
                     {
                         DisplaySuccess(task.NamedColumns!.Summary("Columns renamed", left: false, outputPath));

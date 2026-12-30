@@ -1,4 +1,5 @@
 using System.CommandLine;
+using System.CommandLine.Invocation;
 
 using Microsoft.Extensions.Logging;
 using Spectre.Console;
@@ -21,7 +22,7 @@ public class Program
         {
             // Configure logging: --quiet writes errors only, --verbose adds the debug trace
             BaseCommand.Quiet = IsQuiet(args);
-            ConfigureLogging(LogLevelFor(args));
+            ConfigureLogging(LogLevelFor(args), toStandardError: IsJson(args));
 
             // Display banner
             if (ShowsBanner(args))
@@ -36,6 +37,12 @@ public class Program
             try
             {
                 var parseResult = rootCommand.Parse(args);
+                if (IsJson(args) && parseResult.Action is ParseErrorAction)
+                {
+                    Console.Out.WriteLine(RefusalAsJson(parseResult));
+                    return ExitCodes.Error;
+                }
+
                 return await parseResult.InvokeAsync();
             }
             catch (Exception ex)
@@ -62,11 +69,23 @@ public class Program
     public static bool IsQuiet(string[] args) => args.Any(arg => arg is "-q" or "--quiet");
 
     /// <summary>Whether the banner comes first: not for <c>--quiet</c>, nor for <c>--json</c>, whose reader takes the whole output as JSON.</summary>
-    public static bool ShowsBanner(string[] args) => !IsQuiet(args) && !args.Contains("--json");
+    public static bool ShowsBanner(string[] args) => !IsQuiet(args) && !IsJson(args);
+
+    /// <summary>Whether <c>--json</c> is among the arguments.</summary>
+    public static bool IsJson(string[] args) => args.Contains("--json");
+
+    /// <summary>The answer to arguments no command could be run with, in the shape every run answers in.</summary>
+    public static string RefusalAsJson(ParseResult parseResult)
+    {
+        var run = new JsonRun(parseResult.CommandResult.Command.Name);
+        foreach (var error in parseResult.Errors)
+            run.Fail(error.Message);
+        return run.Document(ExitCodes.Error);
+    }
 
     /// <summary>
     /// The log level the arguments ask for: errors only for <c>--quiet</c>, debug for <c>--verbose</c> (or <c>-v</c> after a
-    /// command - on its own <c>-v</c> shows the version), information otherwise. <c>--quiet</c> wins over <c>--verbose</c>.
+    /// command - on its own <c>-v</c> shows the version), errors only for <c>--json</c>, information otherwise. <c>--quiet</c> wins over <c>--verbose</c>.
     /// </summary>
     public static LogLevel LogLevelFor(string[] args)
     {
@@ -74,15 +93,19 @@ public class Program
             return LogLevel.Error;
 
         var afterACommand = args.Length > 1 && !args[0].StartsWith('-');
-        return args.Any(arg => arg == "--verbose" || (afterACommand && arg == "-v")) ? LogLevel.Debug : LogLevel.Information;
+        if (args.Any(arg => arg == "--verbose" || (afterACommand && arg == "-v")))
+            return LogLevel.Debug;
+
+        // The warnings are in the document.
+        return IsJson(args) ? LogLevel.Error : LogLevel.Information;
     }
 
-    private static void ConfigureLogging(LogLevel minLevel)
+    private static void ConfigureLogging(LogLevel minLevel, bool toStandardError)
     {
         _loggerFactory = LoggerFactory.Create(builder =>
         {
             builder
-                .AddConsole()
+                .AddConsole(console => console.LogToStandardErrorThreshold = toStandardError ? LogLevel.Trace : LogLevel.None)
                 .SetMinimumLevel(minLevel);
         });
 

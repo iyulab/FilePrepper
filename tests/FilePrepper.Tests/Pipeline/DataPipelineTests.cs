@@ -157,6 +157,26 @@ public class DataPipelineTests
     }
 
     [Fact]
+    public void The_steps_that_read_dates_say_how_many_cells_are_none()
+    {
+        static DataPipeline Table(params string[] cells) => DataPipeline.FromData(cells.Select(cell => new Dictionary<string, string> { ["d"] = cell }));
+        List<UnreadCells> told = [];
+
+        Table("2024-01-02", "02/01/2024", "", "unknown").ParseDateTime("d", "yyyy-MM-dd", unread: told.Add).GetColumn("d")
+            .Should().Equal("2024-01-02 00:00:00", "02/01/2024", "", "unknown");
+        Table("오전 9:00:00", "9:00", "").ParseKoreanTime("d", "t", unread: told.Add);
+        // A number no date has ended the run.
+        Table("44783", "10000000000", "-10000000000", "2958465.5", "x", "").ParseExcelDate("d", unread: told.Add).GetColumn("d")
+            .Should().Equal("2022-08-10", "10000000000", "-10000000000", "9999-12-31", "x", "");
+        Table("unknown", "2024-01-02", " ").ExtractDateFeatures("d", DateFeatures.Year, removeOriginal: true, unread: told.Add).GetColumn("d_Year")
+            .Should().Equal("", "2024", "");
+
+        told.Should().Equal(new UnreadCells("d", 2, "02/01/2024"), new UnreadCells("d", 1, "9:00"), new UnreadCells("d", 3, "10000000000"), new UnreadCells("d", 1, "unknown"));
+
+        Table("2024-01-02", "").ParseDateTime("d", "yyyy-MM-dd", unread: _ => Assert.Fail("every cell was read"));
+    }
+
+    [Fact]
     public void ParseExcelDate_ShouldConvertNumericDateToDateTime()
     {
         // Arrange - 44783 = 2022-08-10 in Excel
@@ -486,6 +506,22 @@ public class DataPipelineTests
         dt.Hour.Should().Be(expectedHour);
     }
 
+    [Theory]
+    [InlineData("오후 13:00:00")]
+    [InlineData("오전 13:00:00")]
+    [InlineData("오전 9:61:00")]
+    [InlineData("오전 99999999999:00:00")]
+    [InlineData("오전 -1:00:00")]
+    public void ParseKoreanTime_NoSuchTime_GivesAnEmptyCellLikeAnyOtherBadOne(string cell)
+    {
+        // One such cell ended the whole run.
+        var data = new List<Dictionary<string, string>> { new() { ["Time"] = cell }, new() { ["Time"] = "오후 1:02:03" } };
+
+        var times = DataPipeline.FromData(data).ParseKoreanTime("Time", "Parsed").GetColumn("Parsed");
+
+        times.Should().Equal("", "2000-01-01 13:02:03");
+    }
+
     [Fact]
     public void ParseKoreanTime_InvalidFormat_HandlesGracefully()
     {
@@ -657,7 +693,8 @@ public class DataPipelineTests
                 ["Order"] = "W001",
                 ["1차_Qty"] = "300",
                 ["2차_Qty"] = "400",
-                ["3차_Qty"] = ""  // Empty - should be skipped
+                ["3차_Qty"] = "",  // Empty - should be skipped
+                ["4차_Qty"] = "0"  // A value like any other
             }
         };
 
@@ -669,16 +706,17 @@ public class DataPipelineTests
                 {
                     new UnpivotColumnGroup { Columns = new[] { "1차_Qty" }, IndexValue = "1" },
                     new UnpivotColumnGroup { Columns = new[] { "2차_Qty" }, IndexValue = "2" },
-                    new UnpivotColumnGroup { Columns = new[] { "3차_Qty" }, IndexValue = "3" }
+                    new UnpivotColumnGroup { Columns = new[] { "3차_Qty" }, IndexValue = "3" },
+                    new UnpivotColumnGroup { Columns = new[] { "4차_Qty" }, IndexValue = "4" }
                 },
                 indexColumn: "Index",
                 valueColumns: new[] { "Qty" },
                 skipEmptyRows: true)
             .ToDataFrame();
 
-        // Assert - Should have 2 rows (empty 3차 skipped)
-        result.Rows.Should().HaveCount(2);
-        result.Rows.Select(r => r["Index"]).Should().BeEquivalentTo(new[] { "1", "2" });
+        // Assert - Should have 3 rows (empty 3차 skipped)
+        result.Rows.Should().HaveCount(3);
+        result.Rows.Select(r => r["Index"]).Should().BeEquivalentTo(new[] { "1", "2", "4" });
     }
 
     [Fact]

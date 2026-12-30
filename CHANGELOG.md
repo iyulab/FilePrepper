@@ -7,8 +7,81 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Every command takes `--json`** and then answers with one document, the same shape for all and for a run that failed: the rows and columns of each input, the
+  rows of the output and how many cells of each column are empty, the columns added and removed, the warnings with their number, and the errors. A command said
+  only that it had ended well, so a script could not tell a column made of unread cells from a good one without opening the file.
+- `ITask.Outcome` (`TaskOutcome`) has the same counts for a caller of the library.
+- **`window --group-by` keeps the windows of one series apart from the next.** A rolling window at the start of a series covered the end of the one before it, and
+  resampling made one row of all the series in a window; both reported success. Rows keep their order; a resampled table has the group columns first.
+  `DataPipeline.Rolling` and `Resample` take `groupByColumns`.
+- **`window --type rolling --offset n` ends a window n rows before its row** (`offset` of `DataPipeline.Rolling`). With 1 the row itself is not in it, as a feature made of the column to predict needs.
+- `window --type rolling --time-column` refuses a row earlier than the one before it in its group. The option was ignored for a rolling window.
+- `create-lag-features --group-by` takes several columns, separated by commas.
+- `DataPipeline.ParseDateTime`, `ParseKoreanTime`, `ParseExcelDate` and `ExtractDateFeatures` take `unread`, which is told how many cells of the column they could not
+  read, and the first one. What becomes of such cells is as before: they stay, or give empty ones.
+
+### Changed
+
+- **Breaking: the JSON of `--report-only` is under `report`** of the document `--json` writes, and its `notInTheInput` is `namesNotInTheInput` beside it.
+- **Breaking: `ITask` has `Outcome`.** A task made from `BaseTask<T>` has it already.
+- **Breaking: `CreateLagFeaturesOption.GroupByColumn` is `GroupByColumns`**, a list. On the command line a group column whose name has a comma in it is now two.
+- **Breaking: the z-score of a column of one value is 0** on every path. `normalize -m ZScore` wrote the column's mean in place of it, and `DataPipeline.Normalize`
+  with an output column refused the column.
+- **Breaking: a new column is refused when its name is taken.** `one-hot-encoding`, `stats`, `window --type rolling`, `create-lag-features` and `unpivot` wrote
+  it over the column that had the name - one of the input, or another they had just made - and reported success. Rename the column that is in the
+  way, or give another suffix.
+- `create-lag-features --keep-columns` refuses a column the input does not have; it was left out without a word.
+- **Breaking: the `DataPipeline.Normalize` that adds a column divides a z-score by the deviation over n**, as the one that normalizes in place, `normalize` and `scale` do. It divided
+  by the sample deviation (n - 1), which `GetStatistics` still reports as `Std`.
+- **Breaking: `stats` gives the quartiles `DataPipeline.GetStatistics` and `normalize` use**, by linear interpolation between the ranks: the `Q1` of 1, 2, 3, 4 is 1.75. It took the median of each half, 1.5.
+- **Breaking: `stats --stats RobustZScore` scores an outlier by its distance**, (x - median) / (1.4826 x MAD) as documented. Values were first cut to three MADs
+  from the median, so no score went beyond 2.02 however far out the value was. `MathUtils.GetWinsorizedValue`, which did that, is gone.
+- **Breaking: `unpivot` keeps a row whose values are 0.** A `0` counted as an empty cell (`0.0` did not), so by default those rows were missing from the
+  output, though the option speaks of empty ones. `DataPipeline.Unpivot` did the same. To drop them, use `filter-rows` on the long table.
+- **Breaking: `drop-duplicates --columns` compares rows by those columns**, with or without `--subset-only`. Without it the columns were ignored and whole rows
+  compared. `--subset-only` is still taken, and refuses a run that names no column.
+- **Breaking: `data-sampling` refuses a `--size` like 2.7**, which is neither a share of the rows nor a number of them; it took 2. `--method Systematic` no longer asks for
+  a size, which it never used.
+- **Breaking: `DataPipeline` refuses a new column whose name is taken**, as the commands do: `Rolling`, `ExtractDateFeatures`, `RenameColumn`, `Resample`, `Aggregate`, `Unpivot`, `Normalize` under
+  its default name, and the source and metadata columns of `ConcatCsvAsync`. They wrote over the column or made a second of its name, which cannot be read back.
+  The refusal is an `ArgumentException`.
+- **Breaking: `DataPipeline` refuses a column it does not have** in `RemoveColumns`, `RenameColumn`, `Normalize`, `FillMissing`, `ParseDateTime`, `ParseKoreanTime`, `ParseExcelDate`,
+  `ExtractDateFeatures`, `Rolling` and `Resample`, as it did in the others. A mistyped name was passed over, or gave an empty column. A table made of no rows has no columns and takes any name.
+- `drop-duplicates`, `unpivot`, `explode`, `split-list`, `stats`, `window --type rolling` and `data-sampling` read a delimited file a row at a time instead of
+  holding it: 1,000,000 rows of 7 columns (46 MB) took 0.7 to 2.1 GB and take 50 to 270 MB. `drop-duplicates` keeps the cells it compares, `stats` the numbers
+  of its columns, `data-sampling` the rows it takes. The output replaces an existing file only when it is complete.
+- `create-lag-features` holds the cells its output is made of, not the table, and writes the output as it makes it: 1,000,000 rows of 7 columns (37 MB) took 1.6 GB and 8.6 s,
+  and take 0.3 GB and 3.3 s. The output is the same, and replaces an existing file only when it is complete.
+- `stats` says once per column how many cells are not numbers, where it wrote a line for each.
+- **Breaking: `BaseTask<T>.RowWork` makes any number of rows of one**: its `Make` gives an `IEnumerable` of rows, for a task of yours that works row by row. One made
+  with a function that gives a row or null still works, by a second constructor; a lambda that only ever gives `null` fits both and must say which it is
+  (`row => (Dictionary<string, string>?)null`).
+- **Breaking:** `MathUtils.PercentRankIn` takes numbers that are already sorted, in place of `CalculatePercentRank`, which sorted them for every value.
+
 ### Fixed
 
+- `extract-date` names a cell that is not a date once; its message had the same sentence twice.
+- **A column of one value that a double does not hold exactly (`0.1` on every row) is seen as one value.** Its deviation came out as a rounding error
+  instead of zero, so `scale` with `Standardization`, the `ZScore` of `stats` and the pipeline wrote 1 (or -1) where 0 belongs.
+- **`normalize` keeps the differences of very small numbers.** A column whose range or deviation is under 1e-12 was taken for a column of one value, and every row got the
+  same number.
+- **Breaking: `data-sampling --method Stratified` takes as many rows as it was asked for.** Every group's share was rounded down by itself, so 10 rows of three groups of
+  a third came out as 9. The rows still missing go to the largest remainders. Other rows than before are taken for the same seed.
+- **A sample of 0.29 of 100 rows is 29 rows**, not 28.
+- **Breaking: `DataPipeline.Normalize(columns, NormalizationMethod.Robust)` is robust.** It wrote the z-score, so a model trained on its output must be trained again. It refuses a column whose interquartile range is zero, as `normalize` does.
+- `DataPipeline.Normalize` normalizes a column named twice once; the second time used the numbers of before the first.
+- **Breaking: a pipeline keeps a column the first row has no value for.** `DataPipeline.FromData` and the `Normalize` that adds a column took the columns from the first row, so
+  one that only later rows had - the year of a date, when the first date is not one - was gone. An aggregate of no groups keeps its columns too.
+- `DataPipeline.ConcatCsvAsync` joins files that have a `SourceFile` column of their own; the second was refused for a header that does not match.
+- `DataPipeline.ParseKoreanTime` leaves an empty cell for a time that does not exist (`오후 13:00:00`, `오전 9:61:00`), as for any other it cannot read; one ended the run. `오전 13:00:00` is such a time too; it was read as one in the afternoon.
+- `DataPipeline.ParseExcelDate` leaves a number no date has (`10000000000`) as it is; one ended the run.
+- **The pipeline `FilterRows` and `DropDuplicates` return has rows of its own.** It shared them, so filling or scaling a part of a table changed the table it came from.
+- **`stats --stats PercentRank` sorts a column once**, not once for every row: 20,000 rows took 35 seconds and take less than one.
+- `stats` gives the number itself as `Q1` and `Q3` of a column with one number; it gave 0.
+- `window` says a mistake of the caller in one line, as the other commands do; it wrote the stack as well.
+- `unpivot` writes the long columns also when every row is left out as empty; the output was headed as the input.
 - **The C# examples of the README and of `docs/` compile.** `await DataPipeline.FromCsvAsync(path).Normalize(...)`, the shape most of them had,
   does not: the file is read by an awaited call and the steps follow on its result (`var data = await DataPipeline.FromCsvAsync(path);` then
   `await data.Normalize(...)`). Others named options that do not exist (`ScalingMethod`, `JoinKeys`, `Sample`), and the first one filtered on

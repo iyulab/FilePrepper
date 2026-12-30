@@ -71,8 +71,8 @@ public class DateExtractionTask : BaseTask<DateExtractionOption>
         {
             throw new ValidationException(
                 extraction.DateFormat != null
-                    ? $"Failed to parse date value '{value}' for column {extraction.SourceColumn}: not a date in the format '{extraction.DateFormat}'"
-                    : $"Failed to parse date value '{value}' for column {extraction.SourceColumn}: not a date",
+                    ? $"not a date in the format '{extraction.DateFormat}'"
+                    : "not a date",
                 ValidationExceptionErrorCode.General);
         }
 

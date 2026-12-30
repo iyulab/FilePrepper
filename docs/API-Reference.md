@@ -49,7 +49,7 @@ Task<DataPipeline> FromXmlAsync(string path, string rowElement = "row")
 DataPipeline FromData(IEnumerable<Dictionary<string, string>> data)
 ```
 
-**Transformation Methods** (all return `this` for chaining):
+**Transformation Methods** (all can be chained; `FilterRows`, `DropDuplicates`, `Join`, `GroupBy`, `Resample` and the `Normalize` that adds a column return a new pipeline with rows of its own, the others change this one):
 <!-- not compiled: signatures -->
 ```csharp
 DataPipeline AddColumn(string columnName, Func<Dictionary<string, string>, string> valueSelector)
@@ -59,6 +59,11 @@ DataPipeline FilterRows(Func<Dictionary<string, string>, bool> predicate)
 DataPipeline Normalize(string[] columns, NormalizationMethod method, double minValue = 0, double maxValue = 1)
 DataPipeline FillMissing(string[] columns, FillMethod method, string? constantValue = null)
 DataPipeline ReplaceValues(string[] columns, IReadOnlyDictionary<string, string> replacements)
+// Dates; `unread` is told how many cells of the column could not be read, and the first of them
+DataPipeline ParseDateTime(string columnName, string format, string outputFormat = "yyyy-MM-dd HH:mm:ss", Action<UnreadCells>? unread = null)
+DataPipeline ParseKoreanTime(string columnName, string targetColumnName, DateTime? baseDate = null, Action<UnreadCells>? unread = null)
+DataPipeline ParseExcelDate(string columnName, string outputFormat = "yyyy-MM-dd", Action<UnreadCells>? unread = null)
+DataPipeline ExtractDateFeatures(string columnName, DateFeatures features, bool removeOriginal = false, Action<UnreadCells>? unread = null)
 
 // NEW in v0.4.4: Advanced Analytics
 GroupedDataPipeline GroupBy(string keyColumn)
@@ -353,8 +358,10 @@ bool success = await task.ExecuteAsync(context);
 ```csharp
 public interface ITask
 {
+    string Name { get; }
     Task<bool> ExecuteAsync(TaskContext context);
-    bool Execute(TaskContext context);
+    ITaskOption Options { get; }
+    TaskOutcome? Outcome { get; }   // rows and columns read and written, empty cells of each column written; null before a run
 }
 ```
 

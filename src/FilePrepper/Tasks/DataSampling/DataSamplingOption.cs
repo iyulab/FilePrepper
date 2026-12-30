@@ -10,6 +10,7 @@ public enum SamplingMethod
 public class DataSamplingOption : SingleInputOption
 {
     public SamplingMethod Method { get; set; } = SamplingMethod.Random;
+    /// <summary>Below 1, the share of the rows to take; from 1 on, their number. Not used by <see cref="SamplingMethod.Systematic"/>.</summary>
     public double SampleSize { get; set; }
     public int? Seed { get; set; }
     public string? StratifyColumn { get; set; }
@@ -21,9 +22,17 @@ public class DataSamplingOption : SingleInputOption
     {
         var errors = new List<string>();
 
-        if (SampleSize <= 0)
+        // Every n-th row is as many as there are.
+        if (Method != SamplingMethod.Systematic)
         {
-            errors.Add("Sample size must be greater than 0");
+            if (!(SampleSize > 0))
+            {
+                errors.Add("Sample size must be greater than 0");
+            }
+            else if (SampleSize >= 1 && (SampleSize != Math.Floor(SampleSize) || SampleSize > int.MaxValue))
+            {
+                errors.Add($"Sample size must be a share of the rows below 1 or a whole number of them, not {Utils.NumberText.Format(SampleSize)}");
+            }
         }
 
         if (Method == SamplingMethod.Stratified && string.IsNullOrWhiteSpace(StratifyColumn))

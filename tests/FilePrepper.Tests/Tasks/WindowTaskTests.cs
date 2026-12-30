@@ -183,4 +183,92 @@ public class WindowTaskTests : TaskBaseTest<WindowTask>
              "2026-01-01 00:03:00,5,8"],
             ReadOutputFileLines());
     }
+
+    private bool Roll(int windowSize, int offset = 0, string[]? groups = null, string? time = null) => new WindowTask(_mockLogger.Object).Execute(new TaskContext(new WindowOption
+    {
+        InputPath = _testInputPath,
+        OutputPath = _testOutputPath,
+        Type = WindowType.Rolling,
+        TargetColumns = ["y"],
+        WindowSize = windowSize,
+        Offset = offset,
+        GroupByColumns = groups ?? [],
+        TimeColumn = time
+    }));
+
+    private static readonly string[] ThreeSeries =
+        ["store,item,day,y", "A,p,1,10", "A,p,2,20", "A,p,3,30", "A,q,1,1", "A,q,2,2", "A,q,3,3", "B,p,1,100", "B,p,2,200", "B,p,3,300"];
+
+    private string[] LastColumn() => [.. ReadOutputFileLines().Skip(1).Select(line => line.Split(',')[^1])];
+
+    [Fact]
+    public void A_rolling_window_covers_rows_of_its_own_group_only()
+    {
+        WriteTestFileLines(ThreeSeries);
+        Assert.True(Roll(2, groups: ["store", "item"]));
+        Assert.Equal(["10", "15", "25", "1", "1.5", "2.5", "100", "150", "250"], LastColumn());
+
+        // the rows of the series need not stand together, and keep their places
+        WriteTestFileLines("store,item,day,y", "A,p,1,10", "B,p,1,100", "A,p,2,20", "B,p,2,200");
+        Assert.True(Roll(2, groups: ["store"]));
+        Assert.Equal(["A,p,1,10,10", "B,p,1,100,100", "A,p,2,20,15", "B,p,2,200,150"], ReadOutputFileLines().Skip(1));
+    }
+
+    [Fact]
+    public void Group_cells_that_join_to_the_same_text_are_different_groups()
+    {
+        WriteTestFileLines("store,item,day,y", "a,bc,1,1", "ab,c,1,3");
+        Assert.True(Roll(2, groups: ["store", "item"]));
+        Assert.Equal(["1", "3"], LastColumn());
+    }
+
+    [Fact]
+    public void An_offset_ends_the_window_before_the_row()
+    {
+        WriteTestFileLines(ThreeSeries);
+        Assert.True(Roll(2, offset: 1, groups: ["store", "item"]));
+        Assert.Equal(["", "10", "15", "", "1", "1.5", "", "100", "150"], LastColumn());
+
+        Assert.True(Roll(2, offset: 2, groups: ["store", "item"]));
+        Assert.Equal(["", "", "10", "", "", "1", "", "", "100"], LastColumn());
+
+        Assert.Contains("Offset cannot be negative", Assert.Throws<ValidationException>(() => Roll(2, offset: -1)).Message);
+    }
+
+    [Fact]
+    public void A_rolling_window_given_a_time_refuses_a_row_that_goes_back_in_its_group()
+    {
+        WriteTestFileLines(ThreeSeries);
+        Assert.True(Roll(2, groups: ["store", "item"], time: "day"));
+        // the second series starts again at day 1
+        Assert.Contains("Data row 4 ('1') is earlier than the row before it ('3')", Assert.Throws<InvalidOperationException>(() => Roll(2, time: "day")).Message);
+
+        WriteTestFileLines("store,item,day,y", "A,p,2026-01-10,1", "A,p,2026-01-09,2");
+        Assert.True(Roll(2));
+        Assert.Throws<InvalidOperationException>(() => Roll(2, time: "day"));
+        WriteTestFileLines("store,item,day,y", "A,p,2026-01-09,1", "A,p,soon,2");
+        Assert.Contains("no readable time", Assert.Throws<InvalidOperationException>(() => Roll(2, time: "day")).Message);
+    }
+
+    [Fact]
+    public void Resampling_by_group_gives_each_series_its_own_windows()
+    {
+        WriteTestFileLines("store,ts,y", "B,2026-01-01 10:00:00,100", "A,2026-01-01 01:00:00,1", "A,2026-01-01 02:00:00,3", "A,2026-01-02 02:00:00,5");
+        var option = new WindowOption
+        {
+            InputPath = _testInputPath,
+            OutputPath = _testOutputPath,
+            Type = WindowType.Resample,
+            TargetColumns = ["y"],
+            TimeColumn = "ts",
+            Window = "1D",
+            GroupByColumns = ["store"]
+        };
+
+        Assert.True(new WindowTask(_mockLogger.Object).Execute(new TaskContext(option)));
+
+        Assert.Equal(["store,ts,y", "B,2026-01-01 00:00:00,100", "A,2026-01-01 00:00:00,2", "A,2026-01-02 00:00:00,5"], ReadOutputFileLines());
+        option.GroupByColumns = ["y"];
+        Assert.Throws<ArgumentException>(() => new WindowTask(_mockLogger.Object).Execute(new TaskContext(option)));
+    }
 }

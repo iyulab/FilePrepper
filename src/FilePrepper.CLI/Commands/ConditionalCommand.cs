@@ -40,7 +40,7 @@ public class ConditionalCommand : BaseCommand
         Add(_elseValueOption);
 
         // Set the handler
-        this.SetAction(async (parseResult) =>
+        Runs(async (parseResult) =>
         {
             var inputPath = parseResult.GetValue(_inputOption)!;
             var outputPath = parseResult.GetValue(_outputOption)!;
@@ -136,7 +136,7 @@ public class ConditionalCommand : BaseCommand
                     }
 
                     ctx.Status("Evaluating conditions...");
-                    var success = await task.ExecuteAsync(taskContext);
+                    var success = await RunTaskAsync(task, taskContext);
 
                     if (success)
                     {

@@ -2,7 +2,6 @@ using System.CommandLine;
 using FilePrepper.Tasks;
 using FilePrepper.Tasks.RemoveConstants;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
 using Spectre.Console;
 
 namespace FilePrepper.CLI.Commands;
@@ -30,7 +29,7 @@ public class RemoveConstantsCommand : BaseCommand
         Add(_thresholdOption);
         _report = new ColumnReportOptions(this, _outputOption);
 
-        this.SetAction(async (parseResult) =>
+        Runs(async (parseResult) =>
         {
             var encoding = parseResult.GetValue(CommonOptions.Encoding) ?? "auto";
             var skipRows = parseResult.GetValue(CommonOptions.SkipRows);
@@ -40,7 +39,6 @@ public class RemoveConstantsCommand : BaseCommand
                 parseResult.GetValue(_outputOption) ?? string.Empty,
                 parseResult.GetValue(_thresholdOption),
                 parseResult.GetValue(_report.ReportOnly),
-                _report.WantsJson(parseResult),
                 parseResult.GetValue(CommonOptions.HasHeader),
                 parseResult.GetValue(CommonOptions.IgnoreErrors),
                 parseResult.GetValue(CommonOptions.Verbose),
@@ -50,7 +48,7 @@ public class RemoveConstantsCommand : BaseCommand
     }
 
     private async Task<int> ExecuteAsync(string inputPath, string outputPath, double threshold,
-        bool reportOnly, bool json, bool hasHeader, bool ignoreErrors, bool verbose, string encoding, int skipRows)
+        bool reportOnly, bool hasHeader, bool ignoreErrors, bool verbose, string encoding, int skipRows)
     {
         try
         {
@@ -66,31 +64,21 @@ public class RemoveConstantsCommand : BaseCommand
                 SkipRows = skipRows
             };
 
-            if (json)
-            {
-                var reporting = new RemoveConstantsTask(NullLogger<RemoveConstantsTask>.Instance);
-                if (!await reporting.ExecuteAsync(new TaskContext(options)))
-                {
-                    DisplayError("Failed to analyze the columns");
-                    return ExitCodes.Error;
-                }
-
-                ColumnReportOptions.WriteJson(reporting.Report!, []);
-                return ExitCodes.Success;
-            }
-
             return await RunWithStatusAsync("Analyzing columns...", async ctx =>
                 {
                     var taskLogger = LoggerFactory.CreateLogger<RemoveConstantsTask>();
                     var task = new RemoveConstantsTask(taskLogger);
                     var taskContext = new TaskContext(options);
 
-                    var success = await task.ExecuteAsync(taskContext);
+                    var success = await RunTaskAsync(task, taskContext);
                     if (success)
                     {
                         var found = task.FoundColumns;
                         if (reportOnly)
                         {
+                            if (ReportsAsJson(task.Report))
+                                return ExitCodes.Success;
+
                             // The report is what this run is for, so --quiet (which turns off the commentary) does not turn it off.
                             AnsiConsole.MarkupLine(found.Count == 0
                                 ? "No constant or low-variety columns."

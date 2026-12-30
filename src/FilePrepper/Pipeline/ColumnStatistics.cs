@@ -85,7 +85,8 @@ public record ColumnStatistics
         }
 
         var mean = values.Average();
-        var variance = values.Count > 1
+        // One value has no deviation, whatever rounding puts between it and the mean.
+        var variance = values[0] != values[^1]
             ? values.Sum(v => Math.Pow(v - mean, 2)) / (values.Count - 1)
             : 0;
 

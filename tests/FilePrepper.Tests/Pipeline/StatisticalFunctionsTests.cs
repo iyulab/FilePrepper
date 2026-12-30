@@ -184,15 +184,17 @@ public class StatisticalFunctionsTests
         var rows = normalized.ToDataFrame().Rows.ToList();
         rows.Should().HaveCount(3);
 
-        // Mean = 20, Std = 10
-        // (10-20)/10 = -1, (20-20)/10 = 0, (30-20)/10 = 1
-        double.Parse(rows[0]["value_normalized"]).Should().BeApproximately(-1.0, 0.01);
-        double.Parse(rows[1]["value_normalized"]).Should().BeApproximately(0.0, 0.01);
-        double.Parse(rows[2]["value_normalized"]).Should().BeApproximately(1.0, 0.01);
+        // Mean = 20, and the deviation divides by n: sqrt(200 / 3) = 8.165
+        double.Parse(rows[0]["value_normalized"]).Should().BeApproximately(-1.2247, 0.0001);
+        double.Parse(rows[1]["value_normalized"]).Should().BeApproximately(0.0, 0.0001);
+        double.Parse(rows[2]["value_normalized"]).Should().BeApproximately(1.2247, 0.0001);
+
+        // What the column becomes when it is normalized in place.
+        data.Normalize(["value"], NormalizationMethod.ZScore).GetColumn("value").Should().Equal(normalized.GetColumn("value_normalized"));
     }
 
     [Fact]
-    public void Normalize_ZScore_WithConstantValues_ThrowsInvalidOperationException()
+    public void Normalize_ZScore_WithConstantValues_GivesZero()
     {
         // Arrange
         var data = DataPipeline.FromData(new[]
@@ -202,10 +204,11 @@ public class StatisticalFunctionsTests
             new Dictionary<string, string> { ["value"] = "42" }
         });
 
-        // Act & Assert
-        Action act = () => data.Normalize("value", NormalizationMethod.ZScore);
-        act.Should().Throw<InvalidOperationException>()
-            .WithMessage("*zero standard deviation*");
+        // Act
+        var normalized = data.Normalize("value", NormalizationMethod.ZScore);
+
+        // Assert
+        normalized.GetColumn("value_normalized").Should().Equal("0", "0", "0");
     }
 
     [Fact]
@@ -493,7 +496,7 @@ public class StatisticalFunctionsTests
         sw.Stop();
 
         // Assert
-        sw.ElapsedMilliseconds.Should().BeLessThan(5000);
+        sw.ElapsedMilliseconds.Should().BeLessThan(5000); // a guard against work that grows with the square of the rows, not a measure of the machine
     }
 
     [Fact]
@@ -532,7 +535,7 @@ public class StatisticalFunctionsTests
         sw.Stop();
 
         // Assert
-        sw.ElapsedMilliseconds.Should().BeLessThan(5000);
+        sw.ElapsedMilliseconds.Should().BeLessThan(5000); // a guard against work that grows with the square of the rows, not a measure of the machine
     }
 
     #endregion

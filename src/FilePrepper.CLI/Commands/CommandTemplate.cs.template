@@ -106,7 +106,7 @@ public class {CommandName}Command : BaseCommand
                     var taskContext = new TaskContext(options);
 
                     ctx.Status("Processing...");
-                    var success = await task.ExecuteAsync(taskContext);
+                    var success = await RunTaskAsync(task, taskContext);
 
                     if (success)
                     {

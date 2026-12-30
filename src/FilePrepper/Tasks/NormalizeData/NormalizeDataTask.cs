@@ -10,9 +10,6 @@ namespace FilePrepper.Tasks.NormalizeData;
 /// </summary>
 public class NormalizeDataTask : BaseTask<NormalizeDataOption>
 {
-    /// <summary>A range or a deviation below this is that of one value.</summary>
-    private const double NoSpread = 1e-12;
-
     public NormalizeDataTask(ILogger<NormalizeDataTask> logger) : base(logger)
     {
     }
@@ -39,13 +36,13 @@ public class NormalizeDataTask : BaseTask<NormalizeDataOption>
     private Func<double, double> MinMax(NumberRange numbers)
     {
         var (min, range, low, high) = (numbers.Min, numbers.Max - numbers.Min, Options.MinValue, Options.MaxValue);
-        return number => range < NoSpread ? low : (number - min) / range * (high - low) + low;
+        return number => range == 0 ? low : (number - min) / range * (high - low) + low;
     }
 
     private static Func<double, double> ZScore(NumberRange numbers)
     {
         var (mean, deviation) = (numbers.Mean, numbers.Deviation);
-        return number => deviation < NoSpread ? mean : (number - mean) / deviation;
+        return number => deviation == 0 ? 0 : (number - mean) / deviation;
     }
 
     protected override IEnumerable<string> GetRequiredColumns() => Options.TargetColumns;

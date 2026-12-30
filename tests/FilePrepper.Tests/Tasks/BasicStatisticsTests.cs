@@ -1,4 +1,5 @@
 ﻿using FilePrepper.Tasks.BasicStatistics;
+using FilePrepper.Pipeline;
 using FilePrepper.Tasks;
 using Moq;
 using System.Globalization;
@@ -67,64 +68,6 @@ public class BasicStatisticsTests : TaskBaseTest<BasicStatisticsTask>
         }
 
         File.Delete(invalidDataPath);
-    }
-
-    [Fact]
-    public void Execute_WithRobustZScore_ShouldHandleOutliers()
-    {
-        // Arrange - 이상치가 포함된 데이터로 새 파일 생성
-        var outlierDataPath = Path.GetTempFileName();
-        File.WriteAllText(outlierDataPath,
-            "ID,Value\n" +
-            "1,100\n" +
-            "2,102\n" +
-            "3,98\n" +
-            "4,103\n" +
-            "5,1000\n" + // 극단적 이상치
-            "6,97\n" +
-            "7,101\n");
-
-        var options = new BasicStatisticsOption
-        {
-            InputPath = outlierDataPath,
-            OutputPath = _testOutputPath,
-            TargetColumns = new[] { "Value" },
-            Statistics = new[] {
-                StatisticType.ZScore,
-                StatisticType.RobustZScore
-            }
-        };
-
-        var task = new BasicStatisticsTask(_mockLogger.Object);
-        var context = new TaskContext(options);
-
-        // Act
-        bool result = task.Execute(context);
-
-        Assert.True(result);
-        Assert.True(File.Exists(_testOutputPath));
-
-        // 결과 파일 내용 출력
-        _output.WriteLine("=== Output File Contents ===");
-        var outputLines = File.ReadAllLines(_testOutputPath);
-        foreach (var line in outputLines)
-        {
-            _output.WriteLine(line);
-        }
-
-        // 이상치(1000)를 포함한 행에서 ZScore와 RobustZScore 비교
-        var outlierLine = outputLines.First(l => l.Contains("1000"));
-        var values = outlierLine.Split(',');
-        var zScore = Math.Abs(double.Parse(values[^2], CultureInfo.InvariantCulture));
-        var robustZScore = Math.Abs(double.Parse(values[^1], CultureInfo.InvariantCulture));
-
-        _output.WriteLine($"ZScore: {zScore}");
-        _output.WriteLine($"RobustZScore: {robustZScore}");
-
-        Assert.True(robustZScore < zScore,
-            $"RobustZScore ({robustZScore}) should be less than ZScore ({zScore}) for outliers");
-
-        File.Delete(outlierDataPath);
     }
 
     [Fact]
@@ -312,5 +255,56 @@ public class BasicStatisticsTests : TaskBaseTest<BasicStatisticsTask>
         Assert.Contains("Value_stat_Mean", lines[0]);
         Assert.Contains("Value_stat_StandardDeviation", lines[0]);
         Assert.Contains("Value_stat_ZScore", lines[0]);
+    }
+
+    private string[] Described(string column, params StatisticType[] statistics)
+    {
+        File.WriteAllText(_testInputPath, "x\n" + column.Replace(',', '\n') + "\n");
+        Assert.True(new BasicStatisticsTask(_mockLogger.Object).Execute(new TaskContext(new BasicStatisticsOption
+        {
+            InputPath = _testInputPath,
+            OutputPath = _testOutputPath,
+            TargetColumns = ["x"],
+            Statistics = statistics,
+        })));
+        return File.ReadAllLines(_testOutputPath)[1..];
+    }
+
+    [Fact]
+    public void The_robust_score_of_an_outlier_says_how_far_out_it_is()
+    {
+        // Median 101, median deviation 2: (1000 - 101) / (2 * 1.4826).
+        var scores = Described("100,102,98,103,1000,97,101", StatisticType.RobustZScore).Select(line => double.Parse(line.Split(',')[1], CultureInfo.InvariantCulture)).ToList();
+
+        Assert.Equal(303.1836, scores[4], 3);
+        Assert.Equal(0.6745, scores[3], 3);
+        Assert.Equal(0, scores[6]);
+    }
+
+    [Theory]
+    [InlineData("4,1,3,2", "4,1.75,3.25")]
+    [InlineData("10,20,30,40,50,60,70,80,90", "10,30,70")]
+    public void The_quartiles_are_those_of_the_pipeline(string column, string first)
+    {
+        Assert.Equal(first, Described(column, StatisticType.Q1, StatisticType.Q3)[0]);
+
+        var pipeline = ColumnStatistics.Of("x", column.Split(','));
+        Assert.Equal(first, FormattableString.Invariant($"{column.Split(',')[0]},{pipeline.Q1},{pipeline.Q3}"));
+    }
+
+    [Fact]
+    public void The_quartiles_of_one_number_are_the_number()
+    {
+        File.WriteAllText(_testInputPath, "x\n7\n");
+
+        Assert.True(new BasicStatisticsTask(_mockLogger.Object).Execute(new TaskContext(new BasicStatisticsOption
+        {
+            InputPath = _testInputPath,
+            OutputPath = _testOutputPath,
+            TargetColumns = ["x"],
+            Statistics = [StatisticType.Q1, StatisticType.Q3],
+        })));
+
+        Assert.Equal("7,7,7", File.ReadAllLines(_testOutputPath)[1]);
     }
 }

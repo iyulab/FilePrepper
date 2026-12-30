@@ -56,7 +56,7 @@ public class MergeCommand : BaseCommand
         Add(_joinMappingsOption);
 
         // Set the handler
-        this.SetAction(async (parseResult) =>
+        Runs(async (parseResult) =>
         {
             var inputFiles = parseResult.GetValue(_inputFilesOption) ?? Array.Empty<string>();
             var inputPattern = parseResult.GetValue(_inputPatternOption);
@@ -239,7 +239,7 @@ public class MergeCommand : BaseCommand
                     }
 
                     ctx.Status($"Applying {mergeType} merge...");
-                    var success = await task.ExecuteAsync(taskContext);
+                    var success = await RunTaskAsync(task, taskContext);
 
                     if (success)
                     {

@@ -90,7 +90,14 @@ public class WindowOption : BaseColumnOption
     public AggregationMethod Method { get; set; } = AggregationMethod.Mean;
 
     /// <summary>
-    /// For Resample: time column name (e.g., "DateTime")
+    /// The columns that say which series a row belongs to; none for a table of one. A rolling window covers rows of its own group only, and
+    /// resampling gives a row for each group and window, with these columns first.
+    /// </summary>
+    public string[] GroupByColumns { get; set; } = [];
+
+    /// <summary>
+    /// For Resample: time column name (e.g., "DateTime"). For Rolling it is optional: the rows are read in the file's order either way,
+    /// and with it a row earlier than the one before it in its group is refused.
     /// </summary>
     public string? TimeColumn { get; set; }
 
@@ -109,6 +116,12 @@ public class WindowOption : BaseColumnOption
     public int WindowSize { get; set; } = 3;
 
     /// <summary>
+    /// For Rolling: how many rows before its row a window ends. 0 has the row itself in it; 1 leaves it out, as a feature made of the column
+    /// to predict must. A row with fewer rows before it in its group has an empty cell.
+    /// </summary>
+    public int Offset { get; set; }
+
+    /// <summary>
     /// For Rolling: suffix to add to output column names
     /// </summary>
     public string OutputSuffix { get; set; } = "_rolling";
@@ -122,8 +135,23 @@ public class WindowOption : BaseColumnOption
             errors.Add("At least one target column must be specified for window operations.");
         }
 
+        if (GroupByColumns.Any(string.IsNullOrWhiteSpace))
+        {
+            errors.Add("Group by column name cannot be empty or whitespace");
+        }
+
+        if (Offset < 0)
+        {
+            errors.Add("Offset cannot be negative: a window ends at its row or before it.");
+        }
+
         if (Type == WindowType.Resample)
         {
+            if (Offset > 0)
+            {
+                errors.Add("Offset is for the Rolling operation only.");
+            }
+
             if (string.IsNullOrWhiteSpace(TimeColumn))
             {
                 errors.Add("TimeColumn must be specified for Resample operation.");

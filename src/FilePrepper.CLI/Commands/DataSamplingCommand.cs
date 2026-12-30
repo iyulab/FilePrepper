@@ -22,7 +22,7 @@ public class DataSamplingCommand : BaseCommand
         _inputOption = new Option<string>("--input", new[] { "-i" }) { Description = "Input file path", Required = true };
         _outputOption = new Option<string>("--output", new[] { "-o" }) { Description = "Output file path", Required = true };
         _methodOption = new Option<string>("--method", new[] { "-m" }) { Description = "Sampling method (Random/Systematic/Stratified)", Required = true };
-        _sizeOption = new Option<double>("--size", new[] { "-s" }) { Description = "Sample size (ratio 0-1 or absolute count)", Required = true };
+        _sizeOption = new Option<double>("--size", new[] { "-s" }) { Description = "Sample size: a share of the rows below 1, or their number; not used by Systematic" };
         _seedOption = new Option<int?>("--seed") { Description = "Random seed for reproducibility" };
         _stratifyOption = new Option<string?>("--stratify") { Description = "Column for stratified sampling" };
         _intervalOption = new Option<int?>("--interval") { Description = "Interval for systematic sampling" };
@@ -35,7 +35,7 @@ public class DataSamplingCommand : BaseCommand
         Add(_stratifyOption);
         Add(_intervalOption);
 
-        this.SetAction(async (parseResult) =>
+        Runs(async (parseResult) =>
         {
             var encoding = parseResult.GetValue(CommonOptions.Encoding) ?? "auto";
             var skipRows = parseResult.GetValue(CommonOptions.SkipRows);
@@ -89,7 +89,7 @@ public class DataSamplingCommand : BaseCommand
                     var task = new DataSamplingTask(taskLogger);
                     var taskContext = new TaskContext(options);
 
-                    var success = await task.ExecuteAsync(taskContext);
+                    var success = await RunTaskAsync(task, taskContext);
                     if (success)
                     {
                         DisplaySuccess($"Data sampled: {outputPath}");

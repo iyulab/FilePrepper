@@ -14,13 +14,13 @@ public class SplitListTask : BaseTask<SplitListOption>
 
     protected override bool ColumnsDependOnTheRows => true;
 
-    protected override Task<List<Dictionary<string, string>>> ProcessRecordsAsync(
-        List<Dictionary<string, string>> records)
+    protected override bool WorksRowByRow => true;
+
+    protected override RowWork PlanRows(IReadOnlyList<string> headers, IEnumerable<Dictionary<string, string>> rows)
     {
-        var (rows, headers) = ListColumns.SplitToColumns(records, _originalHeaders, Options.Columns);
-        _originalHeaders = headers;
-        _logger.LogInformation("Split {Count} list column(s) into {Width} columns", Options.Columns.Count, headers.Count);
-        return Task.FromResult(rows);
+        var split = new ListColumns.Split(rows, headers, Options.Columns);
+        _logger.LogInformation("Split {Count} list column(s): the table has {Width} columns", Options.Columns.Count, split.Headers.Count);
+        return new RowWork(split.Headers, split.Row);
     }
 
     protected override string[] ValidateTaskSpecific(TaskContext context)

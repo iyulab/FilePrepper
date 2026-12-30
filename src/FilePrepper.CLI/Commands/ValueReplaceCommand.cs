@@ -23,7 +23,7 @@ public class ValueReplaceCommand : BaseCommand
         Add(_outputOption);
         Add(_replacementsOption);
 
-        this.SetAction(async (parseResult) =>
+        Runs(async (parseResult) =>
         {
             var encoding = parseResult.GetValue(CommonOptions.Encoding) ?? "auto";
             var skipRows = parseResult.GetValue(CommonOptions.SkipRows);
@@ -96,7 +96,7 @@ public class ValueReplaceCommand : BaseCommand
                     var task = new ValueReplaceTask(taskLogger);
                     var taskContext = new TaskContext(options);
 
-                    var success = await task.ExecuteAsync(taskContext);
+                    var success = await RunTaskAsync(task, taskContext);
                     if (success)
                     {
                         DisplaySuccess($"Values replaced: {outputPath}");
